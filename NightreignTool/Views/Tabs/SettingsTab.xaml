@@ -1,0 +1,105 @@
+<UserControl x:Class="NightreignTool.Views.Tabs.SettingsTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:NightreignTool.Controls">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Shown" />
+    </UserControl.Resources>
+    <Grid Margin="12,10,12,4">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="1.4*" />
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Box}" Margin="0,0,5,8">
+                <StackPanel>
+                    <TextBlock Text="Options" Style="{StaticResource BoxTitle}" />
+                    <Border Style="{StaticResource Line}"><DockPanel MinHeight="26" LastChildFill="False"><TextBlock Text="Always On Top" VerticalAlignment="Center" Margin="4,0,0,0" /><CheckBox c:Shows.Id="set.top" Style="{StaticResource Switch}" DockPanel.Dock="Right" IsChecked="{Binding IsAlwaysOnTopEnabled}" AutomationProperties.Name="Always On Top" /></DockPanel></Border>
+                    <Border Style="{StaticResource Line}"><DockPanel MinHeight="26" LastChildFill="False"><TextBlock Text="Show what a hotkey did over the game" VerticalAlignment="Center" Margin="4,0,0,0" /><CheckBox Style="{StaticResource Switch}" DockPanel.Dock="Right" IsChecked="{Binding ShowNotices}" AutomationProperties.Name="Show what a hotkey did over the game" /></DockPanel></Border>
+                    <Border Style="{StaticResource Line}" ToolTip="Skips the logos when the game starts"><DockPanel MinHeight="26" LastChildFill="False"><TextBlock Text="No Logo" VerticalAlignment="Center" Margin="4,0,0,0" /><CheckBox Style="{StaticResource Switch}" DockPanel.Dock="Right" IsChecked="{Binding IsNoLogoEnabled}" AutomationProperties.Name="No Logo" /></DockPanel></Border>
+                    <Border Style="{StaticResource Line}" ToolTip="Some bosses that mods bring into the game have a mistake in their animations that can end it. The guard leaves that one step out"><DockPanel MinHeight="26" LastChildFill="False"><TextBlock Text="Crash Guard" VerticalAlignment="Center" Margin="4,0,0,0" /><CheckBox Style="{StaticResource Switch}" DockPanel.Dock="Right" IsChecked="{Binding IsCrashGuardOn}" AutomationProperties.Name="Crash Guard" /></DockPanel></Border>
+                    <TextBlock Text="{Binding GuardNote}">
+                        <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Dim}"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style></TextBlock.Style>
+                    </TextBlock>
+                    <Border Style="{StaticResource Line}" ToolTip="No warning after a forced quit, an instant quit out or a crash"><DockPanel MinHeight="26" LastChildFill="False"><TextBlock Text="No Quit Out Message" VerticalAlignment="Center" Margin="4,0,0,0" /><CheckBox Style="{StaticResource Switch}" DockPanel.Dock="Right" IsChecked="{Binding IsNoQuitMessageEnabled}" AutomationProperties.Name="No Quit Out Message" /></DockPanel></Border>
+                    <Border Style="{StaticResource Line}" ToolTip="Writes a line into the file “memory record.txt” in the tool's data folder when the game's memory gets fuller, with what you did just before. After a crash it helps to find the cause. It stays on this computer"><DockPanel MinHeight="26" LastChildFill="False"><TextBlock Text="Record of the Game's Memory" VerticalAlignment="Center" Margin="4,0,0,0" /><CheckBox Style="{StaticResource Switch}" DockPanel.Dock="Right" IsChecked="{Binding IsMemoryRecorded}" AutomationProperties.Name="Record of the Game's Memory" /></DockPanel></Border>
+                    <Button Content="Open the tool's data folder" Command="{Binding OpenDataCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="1" Style="{StaticResource Box}" Margin="5,0,0,8">
+                <StackPanel>
+                    <TextBlock Text="The mod" Style="{StaticResource BoxTitle}" />
+                    <TextBlock Text="{Binding ModText, Mode=OneWay}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding OnlineText, Mode=OneWay}" Style="{StaticResource Dim}" Margin="0,2,0,0" />
+                    <TextBlock Text="{Binding SourceText, Mode=OneWay}"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Dim}"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                    <DockPanel Margin="0,8,0,0">
+                        <Button DockPanel.Dock="Right" Content="Find it itself" Command="{Binding ForgetFolderCommand}" Margin="6,0,0,0" ToolTip="The tool asks the running game again which mod it has" Visibility="{Binding IsChosen, Converter={StaticResource Shown}}" />
+                        <Button DockPanel.Dock="Right" Content="Choose…" Command="{Binding ChooseFolderCommand}" Margin="6,0,0,0" ToolTip="Only when the tool finds the wrong mod, or none: the folder with its files" />
+                        <TextBlock Text="{Binding FolderText, Mode=OneWay}" Style="{StaticResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxHeight="50" ToolTip="{Binding FolderText, Mode=OneWay}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <DockPanel Margin="0,8,0,0" Visibility="{Binding HasLaunchers, Mode=OneWay, Converter={StaticResource Shown}}">
+                        <TextBlock Text="Launch with" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox ItemsSource="{Binding Launchers, Mode=OneWay}" SelectedItem="{Binding Launcher}" AutomationProperties.Name="Launch with" />
+                    </DockPanel>
+                    <DockPanel Margin="0,8,0,0">
+                        <Button DockPanel.Dock="Right" Content="Read again" Command="{Binding RebuildCommand}" Margin="6,0,0,0" ToolTip="Makes the lists anew from the mod's files and the game's, in less than a minute. The files are only read. After an update of the mod this happens by itself" />
+                        <TextBlock Text="{Binding DataText, Mode=OneWay, StringFormat='Lists: {0}'}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <Expander Header="Left out for this mod" Margin="0,6,0,0">
+                        <Expander.Style><Style TargetType="Expander"><Style.Triggers><DataTrigger Binding="{Binding MissingText}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></Expander.Style>
+                        <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto"><TextBlock Text="{Binding MissingText, Mode=OneWay}" Style="{StaticResource Dim}" TextWrapping="Wrap" /></ScrollViewer>
+                    </Expander>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="1" Style="{StaticResource Box}">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Hotkeys" Style="{StaticResource BoxTitle}" />
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" LastChildFill="False">
+                    <CheckBox Content="Enable Hotkeys" IsChecked="{Binding AreHotkeysEnabled}" VerticalAlignment="Center" />
+                    <CheckBox Content="Keep them from the game" IsChecked="{Binding AreKeysKeptFromGame}" VerticalAlignment="Center" Margin="14,0,0,0" ToolTip="The game does not see a key that runs a function here" />
+                    <CheckBox Content="Only functions with a key" IsChecked="{Binding OnlyUsed}" VerticalAlignment="Center" Margin="14,0,0,0" />
+                    <Button DockPanel.Dock="Right" Content="Clear All" Command="{Binding ClearHotkeysCommand}" />
+                    <TextBox DockPanel.Dock="Right" Style="{StaticResource SearchBox}" Tag="Find a function" Text="{Binding Find, UpdateSourceTrigger=PropertyChanged}" Width="180" Margin="0,0,8,0" />
+                </DockPanel>
+                <TextBlock x:Name="KeyNote" DockPanel.Dock="Top" Style="{StaticResource Dim}" Margin="0,0,0,6"
+                           Text="Click a key box and press the keys. Esc leaves it, Delete removes the key. They work while the game is in front; one key can run several functions." />
+                <ListBox x:Name="Keys" ItemsSource="{Binding Functions}" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch" Focusable="False"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate><TextBlock Text="{Binding Name}" Foreground="{StaticResource DimBrush}" FontWeight="SemiBold" Margin="2,10,0,3" /></DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </ListBox.GroupStyle>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Focusable" Value="False" />
+                            <Setter Property="Template">
+                                <Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter Margin="2,1" /></ControlTemplate></Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel LastChildFill="False" ToolTip="{Binding Hint}">
+                                <TextBlock Text="{Binding Name}" Width="280" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBox Style="{StaticResource HotkeyTextBoxStyle}" Text="{Binding Hotkey, Mode=OneWay}" Tag="{Binding}" Width="170" IsReadOnly="True"
+                                         AutomationProperties.Name="{Binding Name, StringFormat='Hotkey of {0}'}"
+                                         GotKeyboardFocus="OnKeyFocus" LostKeyboardFocus="OnKeyLeave" PreviewKeyDown="OnKey" />
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

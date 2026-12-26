@@ -1,0 +1,563 @@
+﻿// 
+
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Linq;
+using System.Windows.Data;
+using System.Windows.Input;
+using NightreignTool.Core;
+using NightreignTool.Enums;
+using NightreignTool.Interfaces;
+using NightreignTool.Models;
+using NightreignTool.Utilities;
+using static NightreignTool.ViewModels.SearchableGroupedCollection<NightreignTool.Enums.Param,
+    NightreignTool.Models.ParamEntry>;
+
+namespace NightreignTool.ViewModels;
+
+public sealed class ParamEditorViewModel : BaseViewModel
+{
+    private readonly IParamRepository _paramRepository;
+    private readonly IParamService _paramService;
+    private readonly Dictionary<(Param, uint), byte[]> _vanillaData = new();
+    private readonly HashSet<(Param, uint)> _modifiedEntries = new();
+    private LoadedParam _currentParam;
+    private List<FieldValueViewModel> _fields;
+    private nint _currentRowPtr;
+    private byte[] _currentRowData;
+
+    private NavigationHistory<(Param, uint)> _history;
+    private bool _isNavigatingHistory;
+
+    private Dictionary<string, Dictionary<uint, string>> _customNames;
+
+    public ParamEditorViewModel(IParamRepository paramRepository, IParamService paramService)
+    {
+        _paramRepository = paramRepository;
+        _paramService = paramService;
+
+
+        _customNames = _paramRepository.LoadCustomNames();
+
+        var entriesByParam = _paramRepository.GetAllEntriesByParam();
+
+        foreach (var paramEntry in _customNames)
+        {
+            if (!Enum.TryParse<Param>(paramEntry.Key, out var param))
+                continue;
+            
+            if (entriesByParam.TryGetValue(param, out var entries))
+            {
+                var entryLookup = entries.ToDictionary(e => e.Id);
+                foreach (var rowEntry in paramEntry.Value)
+                {
+                    if (entryLookup.TryGetValue(rowEntry.Key, out var entry))
+                    {
+                        entry.CustomName = rowEntry.Value;
+                    }
+                }
+            }
+        }
+
+        ParamEntries = new SearchableGroupedCollection<Param, ParamEntry>(
+            entriesByParam,
+            (entry, search) =>
+                entry.Id.ToString().Contains(search) ||
+                entry.Parent.ToString().Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                (entry.DisplayName?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)
+        );
+
+        ParamEntries.PropertyChanged += OnParamEntriesPropertyChanged;
+
+        RestoreSelectedEntryCommand = new DelegateCommand(RestoreSelectedEntry);
+        RestoreAllEntriesCommand = new DelegateCommand(RestoreAllEntries);
+        TogglePinCommand = new DelegateCommand<ParamEntry>(TogglePin);
+        NavigateToPinnedCommand = new DelegateCommand<ParamEntry>(NavigateToEntry);
+        NavigateBackCommand = new DelegateCommand(NavigateBack);
+        NavigateForwardCommand = new DelegateCommand(NavigateForward);
+        RenameRowCommand = new DelegateCommand<ParamEntry>(RenameRow);
+        ToggleVanillaValuesCommand = new DelegateCommand(ToggleVanillaValues);
+        CycleParamFieldDisplayModeCommand = new DelegateCommand(CycleParamFieldDisplayMode);
+
+        ParamEntries.SetSearchScope(SearchScopes.SelectedGroup);
+
+        OnParamChanged();
+
+        if (Enum.TryParse<ParamFieldDisplayMode>(SettingsManager.Default.ParamFieldDisplayMode, out var savedMode))
+        {
+            _paramFieldDisplayMode = savedMode;
+        }
+        else
+        {
+            _paramFieldDisplayMode = ParamFieldDisplayMode.OffsetNameInternal;
+        }
+    }
+
+    #region Commands
+
+    public ICommand RestoreSelectedEntryCommand { get; set; }
+    public ICommand RestoreAllEntriesCommand { get; set; }
+    public ICommand TogglePinCommand { get; set; }
+    public ICommand NavigateToPinnedCommand { get; set; }
+    public ICommand NavigateBackCommand { get; set; }
+    public ICommand NavigateForwardCommand { get; set; }
+    public ICommand RenameRowCommand { get; set; }
+    public ICommand ToggleVanillaValuesCommand { get; set; }
+    public ICommand CycleParamFieldDisplayModeCommand { get; set; }
+
+    #endregion
+
+    #region Properties
+
+    public SearchableGroupedCollection<Param, ParamEntry> ParamEntries { get; }
+
+    private ICollectionView _fieldsView;
+
+    public ICollectionView FieldsView => _fieldsView;
+
+    private string _fieldSearchText;
+
+    public string FieldSearchText
+    {
+        get => _fieldSearchText;
+        set
+        {
+            if (SetProperty(ref _fieldSearchText, value))
+                _fieldsView?.Refresh();
+        }
+    }
+
+    private bool _isSelectedEntryModified;
+
+    public bool IsSelectedEntryModified
+    {
+        get => _isSelectedEntryModified;
+        set => SetProperty(ref _isSelectedEntryModified, value);
+    }
+
+    public bool HasAnyModified => _modifiedEntries.Any();
+
+    private bool _showModifiedEntriesOnly;
+
+    public bool ShowModifiedEntriesOnly
+    {
+        get => _showModifiedEntriesOnly;
+        set
+        {
+            if (SetProperty(ref _showModifiedEntriesOnly, value))
+            {
+                if (value)
+                    ParamEntries.SetAdditionalFilter(entry => IsEntryModified(entry.Parent, entry.Id));
+                else
+                    ParamEntries.ClearAdditionalFilter();
+            }
+        }
+    }
+
+    private bool _showVanillaValues = true;
+
+    public bool ShowVanillaValues
+    {
+        get => _showVanillaValues;
+        set => SetProperty(ref _showVanillaValues, value);
+    }
+
+    private bool _isSearchAllParamsEnabled;
+
+    public bool IsSearchAllParamsEnabled
+    {
+        get => _isSearchAllParamsEnabled;
+        set
+        {
+            if (SetProperty(ref _isSearchAllParamsEnabled, value))
+            {
+                if (value) ParamEntries.SetSearchScope(SearchScopes.AllGroups);
+                else ParamEntries.SetSearchScope(SearchScopes.SelectedGroup);
+            }
+        }
+    }
+
+    private readonly ObservableCollection<ParamEntry> _pinnedEntries = new();
+    public ObservableCollection<ParamEntry> PinnedEntries => _pinnedEntries;
+
+    public bool HasPinnedEntries => _pinnedEntries.Count > 0;
+
+    public bool CanGoBack => _history?.CanGoBack ?? false;
+    public bool CanGoForward => _history?.CanGoForward ?? false;
+
+    private ParamFieldDisplayMode _paramFieldDisplayMode;
+
+    public ParamFieldDisplayMode ParamFieldDisplayMode
+    {
+        get => _paramFieldDisplayMode;
+        set
+        {
+            if (SetProperty(ref _paramFieldDisplayMode, value))
+            {
+                SettingsManager.Default.ParamFieldDisplayMode = value.ToString();
+                SettingsManager.Default.Save();
+                _fieldsView?.Refresh();
+            }
+        }
+    }
+
+    private ParamEntry _entryToRename;
+
+    public ParamEntry EntryToRename
+    {
+        get => _entryToRename;
+        set => SetProperty(ref _entryToRename, value);
+    }
+
+    #endregion
+
+    #region Private Methods
+
+    private void OnParamEntriesPropertyChanged(object sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(ParamEntries.SelectedGroup):
+                OnParamChanged();
+                if (ParamEntries.SelectedItem?.Parent == ParamEntries.SelectedGroup) ShowRow(); // the row that is chosen stays chosen
+                break;
+            case nameof(ParamEntries.SelectedItem):
+                OnEntryChanged();
+                break;
+        }
+    }
+
+    private void OnParamChanged() => ShowTable(ParamEntries.SelectedGroup);
+
+    private Param _shownTable;
+
+    /// <summary>The key of the chosen row: its own table, which a search in all of them does not choose on the left.</summary>
+    private (Param, uint) KeyOf(ParamEntry entry) => (entry.Parent, entry.Id);
+
+    /// <summary>The fields of a table, without a row yet.</summary>
+    private void ShowTable(Param table)
+    {
+        _shownTable = table;
+        _currentParam = _paramRepository.GetParam(table);
+
+        _fields = _currentParam.Fields
+            .Where(field => !field.InternalName.ToLower().Contains("pad"))
+            .Select(field => new FieldValueViewModel(field, this))
+            .ToList();
+
+        _fieldsView = CollectionViewSource.GetDefaultView(_fields);
+        _fieldsView.Filter = FilterField;
+        OnPropertyChanged(nameof(FieldsView));
+
+        _currentRowPtr = 0;
+        _currentRowData = null;
+    }
+
+    private void OnEntryChanged()
+    {
+        if (ParamEntries.SelectedItem is { } entry && entry.Parent != _shownTable) ShowTable(entry.Parent);
+        ShowRow();
+        if (ParamEntries.SelectedItem == null) return;
+
+        if (!_isNavigatingHistory)
+        {
+            var key = KeyOf(ParamEntries.SelectedItem);
+            if (_history == null)
+                _history = new NavigationHistory<(Param, uint)>(key);
+            else
+                _history.Navigate(key);
+
+            NotifyNavigationChanged();
+        }
+    }
+
+    /// <summary>Reads the chosen row from the game. Without one, or when the game has none, nothing is shown.</summary>
+    private void ShowRow()
+    {
+        _currentRowPtr = 0;
+        _currentRowData = null;
+        if (ParamEntries.SelectedItem is { } entry)
+        {
+            _currentRowPtr = _paramService.GetParamRow(_currentParam.TableIndex, entry.Id);
+            if (_currentRowPtr != 0)
+            {
+                _currentRowData = _paramService.ReadRow(_currentRowPtr, _currentParam.RowSize);
+                if (!_vanillaData.ContainsKey(KeyOf(entry))) _vanillaData[KeyOf(entry)] = (byte[])_currentRowData.Clone();
+            }
+        }
+
+        foreach (var field in _fields) field.RefreshValue();
+        IsSelectedEntryModified = ParamEntries.SelectedItem is { } chosen && IsEntryModified(chosen.Parent, chosen.Id);
+    }
+
+    private void NotifyNavigationChanged()
+    {
+        OnPropertyChanged(nameof(CanGoBack));
+        OnPropertyChanged(nameof(CanGoForward));
+    }
+
+    private bool FilterField(object obj)
+    {
+        if (string.IsNullOrEmpty(FieldSearchText)) return true;
+
+        var field = (FieldValueViewModel)obj;
+        return field.DisplayName.Contains(FieldSearchText, StringComparison.OrdinalIgnoreCase) ||
+               field.InternalName.Contains(FieldSearchText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void RestoreSelectedEntry()
+    {
+        if (_currentRowPtr == 0 || ParamEntries.SelectedItem == null)
+            return;
+
+        var key = KeyOf(ParamEntries.SelectedItem);
+
+        if (!_vanillaData.TryGetValue(key, out var vanilla))
+            return;
+
+        _paramService.WriteRow(_currentRowPtr, vanilla);
+        _currentRowData = (byte[])vanilla.Clone();
+
+        _modifiedEntries.Remove(key);
+        IsSelectedEntryModified = false;
+        OnPropertyChanged(nameof(HasAnyModified));
+
+        foreach (var field in _fields)
+        {
+            field.RefreshValue();
+        }
+    }
+
+    private void RestoreAllEntries()
+    {
+        foreach (var key in _modifiedEntries.ToList())
+        {
+            if (!_vanillaData.TryGetValue(key, out var vanilla))
+                continue;
+
+            var rowPtr = _paramService.GetParamRow(
+                _paramRepository.GetParam(key.Item1).TableIndex,
+                key.Item2
+            );
+
+            if (rowPtr != 0)
+                _paramService.WriteRow(rowPtr, vanilla);
+        }
+
+        _modifiedEntries.Clear();
+        IsSelectedEntryModified = false;
+        OnPropertyChanged(nameof(HasAnyModified));
+
+        // Make Restore All Params Refresh Field view too
+        if (_currentRowPtr != 0 && ParamEntries.SelectedItem != null)
+        {
+            _currentRowData = _paramService.ReadRow(_currentRowPtr, _currentParam.RowSize);
+        }
+
+        foreach (var field in _fields)
+        {
+            field.RefreshValue();
+        }
+    }
+
+    private void TogglePin(ParamEntry entry)
+    {
+        if (entry == null) return;
+
+        var existing = _pinnedEntries.FirstOrDefault(e => e.Parent == entry.Parent && e.Id == entry.Id);
+        if (existing != null)
+            _pinnedEntries.Remove(existing);
+        else
+            _pinnedEntries.Add(entry);
+
+        OnPropertyChanged(nameof(HasPinnedEntries));
+    }
+
+    private void NavigateToEntry(ParamEntry entry)
+    {
+        if (entry == null) return;
+
+        ParamEntries.SelectedGroup = entry.Parent;
+        ParamEntries.SelectedItem = ParamEntries.Items.FirstOrDefault(e => e.Parent == entry.Parent && e.Id == entry.Id);
+    }
+
+    private void NavigateBack()
+    {
+        if (_history == null || !_history.CanGoBack) return;
+
+        _isNavigatingHistory = true;
+        var (param, id) = _history.GoBack();
+        NavigateToParamEntry(param, id);
+        _isNavigatingHistory = false;
+
+        NotifyNavigationChanged();
+    }
+
+    private void NavigateForward()
+    {
+        if (_history == null || !_history.CanGoForward) return;
+
+        _isNavigatingHistory = true;
+        var (param, id) = _history.GoForward();
+        NavigateToParamEntry(param, id);
+        _isNavigatingHistory = false;
+
+        NotifyNavigationChanged();
+    }
+
+    private void NavigateToParamEntry(Param param, uint id)
+    {
+        ParamEntries.SelectedGroup = param;
+        ParamEntries.SelectedItem = ParamEntries.Items.FirstOrDefault(e => e.Parent == param && e.Id == id);
+    }
+
+    private void ToggleVanillaValues()
+    {
+        ShowVanillaValues = !ShowVanillaValues;
+    }
+
+    private void CycleParamFieldDisplayMode()
+    {
+        ParamFieldDisplayMode = ParamFieldDisplayMode switch
+        {
+            ParamFieldDisplayMode.OffsetNameInternal => ParamFieldDisplayMode.NameInternal,
+            ParamFieldDisplayMode.NameInternal => ParamFieldDisplayMode.NameOnly,
+            ParamFieldDisplayMode.NameOnly => ParamFieldDisplayMode.OffsetInternal,
+            ParamFieldDisplayMode.OffsetInternal => ParamFieldDisplayMode.OffsetNameInternal,
+            _ => ParamFieldDisplayMode.OffsetNameInternal
+        };
+    }
+
+    private void RenameRow(ParamEntry entry)
+    {
+        if (entry == null) return;
+        var newName = MsgBox.ShowInput(
+            $"New Name",
+            entry.CustomName ?? entry.DisplayName,
+            $"Rename Row {entry.Id}"
+        );
+        if (newName != null)
+        {
+            ApplyCustomName(entry, newName);
+        }
+    }
+
+    #endregion
+
+    #region Public Methods
+
+    public object ReadFieldValue(ParamFieldDef field)
+    {
+        if (_currentRowData == null) return null;
+        return _paramService.ReadFieldFromBytes(_currentRowData, field);
+    }
+
+    /// <summary>false: there is no row to write to.</summary>
+    public bool WriteFieldValue(ParamFieldDef field, object value)
+    {
+        if (_currentRowPtr == 0 || ParamEntries.SelectedItem == null) return false;
+        _paramService.WriteField(_currentRowPtr, field, value);
+        _currentRowData = _paramService.ReadRow(_currentRowPtr, _currentParam.RowSize);
+
+        var key = KeyOf(ParamEntries.SelectedItem);
+        if (_vanillaData.TryGetValue(key, out var vanilla))
+        {
+            if (_currentRowData.SequenceEqual(vanilla))
+                _modifiedEntries.Remove(key);
+            else
+                _modifiedEntries.Add(key);
+
+            IsSelectedEntryModified = _modifiedEntries.Contains(key);
+            OnPropertyChanged(nameof(HasAnyModified));
+        }
+
+        return true;
+    }
+
+    public object ReadVanillaFieldValue(ParamFieldDef field)
+    {
+        if (ParamEntries.SelectedItem is { } entry && _vanillaData.TryGetValue(KeyOf(entry), out var vanillaBytes))
+        {
+            return _paramService.ReadFieldFromBytes(vanillaBytes, field);
+        }
+
+        return null;
+    }
+
+    public bool IsEntryModified(Param param, uint entryId)
+    {
+        return _modifiedEntries.Contains((param, entryId));
+    }
+
+    public bool IsPinned(ParamEntry entry)
+    {
+        return _pinnedEntries.Any(e => e.Parent == entry.Parent && e.Id == entry.Id);
+    }
+
+    /// <summary>The game is gone: its rows lie nowhere now, and the next game starts with its own numbers.</summary>
+    public void OnGameClosed()
+    {
+        _vanillaData.Clear();
+        _modifiedEntries.Clear();
+        OnPropertyChanged(nameof(HasAnyModified));
+        _currentRowPtr = 0;
+        _currentRowData = null;
+        IsSelectedEntryModified = false;
+        foreach (var field in _fields) field.RefreshValue();
+        if (ShowModifiedEntriesOnly) ParamEntries.UpdateItemsList();
+    }
+
+    /// <summary>A game is there again: the chosen row as it has it.</summary>
+    public void OnGameStarted() => ShowRow();
+
+    public void NotifyInitialWindowOpened()
+    {
+        OnParamChanged();
+        OnEntryChanged();
+    }
+
+    public void ApplyCustomName(ParamEntry entry, string newName)
+    {
+        if (entry == null) return;
+
+        var paramName = entry.Parent.ToString();
+
+        if (string.IsNullOrWhiteSpace(newName))
+        {
+            if (_customNames.TryGetValue(paramName, out var dict))
+            {
+                dict.Remove(entry.Id);
+                if (dict.Count == 0)
+                    _customNames.Remove(paramName);
+            }
+
+            entry.CustomName = null;
+        }
+        else
+        {
+            if (!_customNames.TryGetValue(paramName, out var dict))
+            {
+                dict = new Dictionary<uint, string>();
+                _customNames[paramName] = dict;
+            }
+
+            dict[entry.Id] = newName;
+            entry.CustomName = newName;
+        }
+
+        _paramRepository.SaveCustomNames(_customNames);
+
+        // "refresh" pinned stuff after a rename
+        var pinnedEntry = _pinnedEntries.FirstOrDefault(p => p.Id == entry.Id && p.Parent == entry.Parent);
+        if (pinnedEntry != null)
+        {
+            var index = _pinnedEntries.IndexOf(pinnedEntry);
+            _pinnedEntries.RemoveAt(index);
+            _pinnedEntries.Insert(index, pinnedEntry);
+        }
+    }
+
+    #endregion
+}

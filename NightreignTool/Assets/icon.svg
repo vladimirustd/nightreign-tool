@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Night reigns: a moon on its back is the crown, one blade stands in it -->
+  <defs>
+    <linearGradient id="moon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#78AEFF"/>
+      <stop offset="1" stop-color="#1B49B8"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#DCEAFF"/>
+      <stop offset="1" stop-color="#86B5FF"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#moon)" d="M52 72A106 106 0 1 0 204 72A86 86 0 1 1 52 72Z"/>
+  <path fill="url(#light)" d="M128 4L96 94L128 170Z"/>
+  <path fill="#3D7BEB" d="M128 4L160 94L128 170Z"/>
+</svg>

@@ -1,0 +1,123 @@
+<UserControl x:Class="NightreignTool.Views.Tabs.TargetTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:NightreignTool.Controls"
+             xmlns:converters="clr-namespace:NightreignTool.Converters">
+    <UserControl.Resources>
+        <converters:HealthFillConverter x:Key="HealthFillConverter" />
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <Style x:Key="Bar" TargetType="ProgressBar">
+            <Setter Property="Margin" Value="0,3,0,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid x:Name="PART_Track">
+                            <Border Background="{StaticResource ControlBackgroundBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="3" />
+                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="3" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- grey while nobody is locked on to -->
+        <Style x:Key="NeedsTarget" TargetType="c:FunctionBox" BasedOn="{StaticResource {x:Type c:FunctionBox}}">
+            <Setter Property="IsEnabled" Value="False" />
+            <Setter Property="Opacity" Value="0.55" />
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions><Condition Binding="{Binding AreOptionsEnabled}" Value="True" /><Condition Binding="{Binding IsTargetOptionsEnabled}" Value="True" /></MultiDataTrigger.Conditions>
+                    <Setter Property="IsEnabled" Value="True" />
+                    <Setter Property="Opacity" Value="1" />
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="12,10,4,4">
+            <c:SeenLegend Margin="0,0,8,8" />
+            <c:Columns>
+                <c:FunctionBox Tab="Target" Group="Target" Title="The one you lock on to">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Dim}" Margin="24,0,0,6" Text="Switch Target Options on, then lock on to an enemy in the game: its health and build-up show here.">
+                        </TextBlock>
+                    </StackPanel>
+                    <c:FunctionBox.After>
+                        <StackPanel Visibility="{Binding IsTargetOptionsEnabled, Converter={StaticResource BoolToVis}}">
+                            <DockPanel LastChildFill="False" Margin="24,6,0,0">
+                                <TextBlock Text="Health" /><TextBlock DockPanel.Dock="Right" Foreground="{StaticResource DimBrush}"><Run Text="{Binding CurrentHealth, Mode=OneWay}" /> of <Run Text="{Binding MaxHealth, Mode=OneWay}" />, <Run Text="{Binding HealthPercentage, Mode=OneWay}" /> %</TextBlock>
+                            </DockPanel>
+                            <ProgressBar Style="{StaticResource Bar}" Height="14" Margin="24,3,0,4" Value="{Binding CurrentHealth, Mode=OneWay}" Maximum="{Binding MaxHealth, FallbackValue=100, Mode=OneWay}">
+                                <ProgressBar.Foreground><MultiBinding Converter="{StaticResource HealthFillConverter}"><Binding Path="Value" RelativeSource="{RelativeSource AncestorType=ProgressBar}" /><Binding Path="Maximum" RelativeSource="{RelativeSource AncestorType=ProgressBar}" /></MultiBinding></ProgressBar.Foreground>
+                            </ProgressBar>
+                            <WrapPanel HorizontalAlignment="Right" Margin="24,0,0,6">
+                                <c:FunctionChip Id="t.kill" Label="Kill" />
+                                <Button Style="{StaticResource ChipButton}" Content="25 %" Command="{Binding SetHpPercentageCommand}" CommandParameter="25" ToolTip="A quarter of its health" />
+                                <Button Style="{StaticResource ChipButton}" Content="50 %" Command="{Binding SetHpPercentageCommand}" CommandParameter="50" ToolTip="Half of its health" />
+                                <Button Style="{StaticResource ChipButton}" Content="75 %" Command="{Binding SetHpPercentageCommand}" CommandParameter="75" ToolTip="Three quarters of its health" />
+                                <c:FunctionChip Id="t.maxhp" Label="Full" />
+                                <TextBox Style="{StaticResource HintBox}" Height="22" Margin="4,2,0,2" Width="56" Tag="own" Text="{Binding CustomHp, UpdateSourceTrigger=PropertyChanged}" MaxLength="7" AutomationProperties.Name="Its health in numbers" />
+                                <c:FunctionChip Id="t.customhp" Label="Set" />
+                            </WrapPanel>
+                            <StackPanel Visibility="{Binding ShowPoise, Converter={StaticResource BoolToVis}}" Margin="24,0,0,8">
+                                <DockPanel LastChildFill="False"><TextBlock Text="Poise" /><TextBlock DockPanel.Dock="Right" Foreground="{StaticResource DimBrush}"><Run Text="{Binding CurrentPoise, StringFormat=F1, Mode=OneWay}" /> of <Run Text="{Binding MaxPoise, Mode=OneWay}" />, back in <Run Text="{Binding PoiseTimer, StringFormat={}{0:0.0;-0.0;0.0}, Mode=OneWay}" /> s</TextBlock></DockPanel>
+                                <ProgressBar Style="{StaticResource Bar}" Height="8" Foreground="#D6D6D6" Value="{Binding CurrentPoise, Mode=OneWay}" Maximum="{Binding MaxPoise, FallbackValue=100, Mode=OneWay}" />
+                            </StackPanel>
+                        <StackPanel Visibility="{Binding ShowPoison, Converter={StaticResource BoolToVis}}" Margin="24,0,0,8">
+                            <DockPanel LastChildFill="False"><TextBlock Text="Poison" /><TextBlock DockPanel.Dock="Right" Foreground="{StaticResource DimBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding IsPoisonImmune}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style><Run Text="{Binding CurrentPoison, Mode=OneWay}" /> of <Run Text="{Binding MaxPoison, Mode=OneWay}" /></TextBlock><TextBlock DockPanel.Dock="Right" Text="immune" Foreground="{StaticResource FaintBrush}" Visibility="{Binding IsPoisonImmune, Converter={StaticResource BoolToVis}}" /></DockPanel>
+                            <ProgressBar Style="{StaticResource Bar}" Height="8" Foreground="#6FA32A" Value="{Binding CurrentPoison, Mode=OneWay}" Maximum="{Binding MaxPoison, FallbackValue=100, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding ShowRot, Converter={StaticResource BoolToVis}}" Margin="24,0,0,8">
+                            <DockPanel LastChildFill="False"><TextBlock Text="Scarlet Rot" /><TextBlock DockPanel.Dock="Right" Foreground="{StaticResource DimBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding IsRotImmune}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style><Run Text="{Binding CurrentRot, Mode=OneWay}" /> of <Run Text="{Binding MaxRot, Mode=OneWay}" /></TextBlock><TextBlock DockPanel.Dock="Right" Text="immune" Foreground="{StaticResource FaintBrush}" Visibility="{Binding IsRotImmune, Converter={StaticResource BoolToVis}}" /></DockPanel>
+                            <ProgressBar Style="{StaticResource Bar}" Height="8" Foreground="#D14C4B" Value="{Binding CurrentRot, Mode=OneWay}" Maximum="{Binding MaxRot, FallbackValue=100, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding ShowBleed, Converter={StaticResource BoolToVis}}" Margin="24,0,0,8">
+                            <DockPanel LastChildFill="False"><TextBlock Text="Bleeding" /><TextBlock DockPanel.Dock="Right" Foreground="{StaticResource DimBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding IsBleedImmune}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style><Run Text="{Binding CurrentBleed, Mode=OneWay}" /> of <Run Text="{Binding MaxBleed, Mode=OneWay}" /></TextBlock><TextBlock DockPanel.Dock="Right" Text="immune" Foreground="{StaticResource FaintBrush}" Visibility="{Binding IsBleedImmune, Converter={StaticResource BoolToVis}}" /></DockPanel>
+                            <ProgressBar Style="{StaticResource Bar}" Height="8" Foreground="#C22B2B" Value="{Binding CurrentBleed, Mode=OneWay}" Maximum="{Binding MaxBleed, FallbackValue=100, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding ShowFrost, Converter={StaticResource BoolToVis}}" Margin="24,0,0,8">
+                            <DockPanel LastChildFill="False"><TextBlock Text="Frost" /><TextBlock DockPanel.Dock="Right" Foreground="{StaticResource DimBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding IsFrostImmune}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style><Run Text="{Binding CurrentFrost, Mode=OneWay}" /> of <Run Text="{Binding MaxFrost, Mode=OneWay}" /></TextBlock><TextBlock DockPanel.Dock="Right" Text="immune" Foreground="{StaticResource FaintBrush}" Visibility="{Binding IsFrostImmune, Converter={StaticResource BoolToVis}}" /></DockPanel>
+                            <ProgressBar Style="{StaticResource Bar}" Height="8" Foreground="#8CB1C9" Value="{Binding CurrentFrost, Mode=OneWay}" Maximum="{Binding MaxFrost, FallbackValue=100, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding ShowSleep, Converter={StaticResource BoolToVis}}" Margin="24,0,0,8">
+                            <DockPanel LastChildFill="False"><TextBlock Text="Sleep" /><TextBlock DockPanel.Dock="Right" Foreground="{StaticResource DimBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding IsSleepImmune}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style><Run Text="{Binding CurrentSleep, Mode=OneWay}" /> of <Run Text="{Binding MaxSleep, Mode=OneWay}" /></TextBlock><TextBlock DockPanel.Dock="Right" Text="immune" Foreground="{StaticResource FaintBrush}" Visibility="{Binding IsSleepImmune, Converter={StaticResource BoolToVis}}" /></DockPanel>
+                            <ProgressBar Style="{StaticResource Bar}" Height="8" Foreground="#CE93D8" Value="{Binding CurrentSleep, Mode=OneWay}" Maximum="{Binding MaxSleep, FallbackValue=100, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding ShowMadness, Converter={StaticResource BoolToVis}}" Margin="24,0,0,8">
+                            <DockPanel LastChildFill="False"><TextBlock Text="Madness" /><TextBlock DockPanel.Dock="Right" Foreground="{StaticResource DimBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding IsMadnessImmune}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style><Run Text="{Binding CurrentMadness, Mode=OneWay}" /> of <Run Text="{Binding MaxMadness, Mode=OneWay}" /></TextBlock><TextBlock DockPanel.Dock="Right" Text="immune" Foreground="{StaticResource FaintBrush}" Visibility="{Binding IsMadnessImmune, Converter={StaticResource BoolToVis}}" /></DockPanel>
+                            <ProgressBar Style="{StaticResource Bar}" Height="8" Foreground="#DC9F02" Value="{Binding CurrentMadness, Mode=OneWay}" Maximum="{Binding MaxMadness, FallbackValue=100, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding ShowDeathBlight, Converter={StaticResource BoolToVis}}" Margin="24,0,0,8">
+                            <DockPanel LastChildFill="False"><TextBlock Text="Death Blight" /><TextBlock DockPanel.Dock="Right" Foreground="{StaticResource DimBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding IsDeathBlightImmune}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style><Run Text="{Binding CurrentDeathBlight, Mode=OneWay}" /> of <Run Text="{Binding MaxDeathBlight, Mode=OneWay}" /></TextBlock><TextBlock DockPanel.Dock="Right" Text="immune" Foreground="{StaticResource FaintBrush}" Visibility="{Binding IsDeathBlightImmune, Converter={StaticResource BoolToVis}}" /></DockPanel>
+                            <ProgressBar Style="{StaticResource Bar}" Height="8" Foreground="#8C9AAC" Value="{Binding CurrentDeathBlight, Mode=OneWay}" Maximum="{Binding MaxDeathBlight, FallbackValue=100, Mode=OneWay}" />
+                        </StackPanel>
+                            <UniformGrid Columns="3" Margin="24,2,0,0">
+                                <TextBlock Foreground="{StaticResource DimBrush}">Distance <Run Foreground="{StaticResource TextBrush}" Text="{Binding Dist, StringFormat={}{0:F1}, Mode=OneWay}" /> m</TextBlock>
+                                <TextBlock Foreground="{StaticResource DimBrush}">Animation <Run Foreground="{StaticResource TextBrush}" Text="{Binding CurrentAnimation, Mode=OneWay}" /></TextBlock>
+                                <TextBlock Foreground="{StaticResource DimBrush}">Last act <Run Foreground="{StaticResource TextBrush}" Text="{Binding LastAct, Mode=OneWay}" /></TextBlock>
+                            </UniformGrid>
+                        </StackPanel>
+                    </c:FunctionBox.After>
+                </c:FunctionBox>
+                <c:FunctionBox Tab="Target" Group="What it does" />
+                <c:FunctionBox Tab="Target" Group="Moves">
+                    <c:FunctionBox.After>
+                        <StackPanel>
+                            <DockPanel MinHeight="28" ToolTip="Acts with spaces between them, 10 at most. It works best on a hotkey, pressed as another move of the enemy ends">
+                                <TextBlock Text="Act sequence" VerticalAlignment="Center" Margin="24,0,8,0" />
+                                <c:FunctionChip DockPanel.Dock="Right" Id="t.acts" Label="Force" Margin="0,0,2,0" />
+                                <TextBox Style="{StaticResource HintBox}" Height="22" Tag="3 12 7" Text="{Binding ActSequence, UpdateSourceTrigger=PropertyChanged}" MaxLength="29" AutomationProperties.Name="Sequence of acts" />
+                            </DockPanel>
+                            <DockPanel MinHeight="28" ToolTip="Works as far as what the enemy does now lets it; not every animation can be forced">
+                                <TextBlock Text="Animation" VerticalAlignment="Center" Margin="24,0,8,0" />
+                                <c:FunctionChip DockPanel.Dock="Right" Id="t.anim" Label="Play" Margin="0,0,2,0" />
+                                <TextBox Style="{StaticResource HintBox}" Height="22" Tag="3000" Text="{Binding ForceAnimationId, UpdateSourceTrigger=PropertyChanged}" MaxLength="10" AutomationProperties.Name="Number of the animation" />
+                            </DockPanel>
+                        </StackPanel>
+                    </c:FunctionBox.After>
+                </c:FunctionBox>
+                <c:FunctionBox Tab="Target" Group="Windows" Also="Bars" Title="Windows and bars" />
+                <c:FunctionBox Tab="Target" Group="Draw in the game" />
+            </c:Columns>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,0 +1,26 @@
+<UserControl x:Class="NightreignTool.Views.Tabs.AdvancedTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:NightreignTool.Controls">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="12,10,4,4">
+            <TextBlock Style="{StaticResource Dim}" Margin="0,0,8,5" Text="For those who know the game's tables and numbers. Everything here lasts until the game is closed." />
+            <c:SeenLegend Margin="0,0,8,8" />
+            <c:Columns>
+                <c:FunctionBox Tab="Advanced" Group="Windows" />
+                <c:FunctionBox Tab="Advanced" Group="By number">
+                    <StackPanel>
+                        <Border Style="{StaticResource Line}" DataContext="{Binding Advanced}" ToolTip=""><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Put a special effect on you" VerticalAlignment="Center" Margin="24,0,0,0" /><c:FunctionChip DockPanel.Dock="Right" Width="70" HorizontalContentAlignment="Stretch" Id="a.apply" Label="Apply" /><TextBox DockPanel.Dock="Right" Style="{StaticResource HintBox}" Height="22" Width="96" Tag="ID" Text="{Binding ApplySpEffectId, UpdateSourceTrigger=PropertyChanged}" MaxLength="10" AutomationProperties.Name="Put a special effect on you" /></DockPanel></Border>
+                        <Border Style="{StaticResource Line}" DataContext="{Binding Advanced}" ToolTip=""><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Take a special effect off" VerticalAlignment="Center" Margin="24,0,0,0" /><c:FunctionChip DockPanel.Dock="Right" Width="70" HorizontalContentAlignment="Stretch" Id="a.remove" Label="Remove" /><TextBox DockPanel.Dock="Right" Style="{StaticResource HintBox}" Height="22" Width="96" Tag="ID" Text="{Binding RemoveSpEffectId, UpdateSourceTrigger=PropertyChanged}" MaxLength="10" AutomationProperties.Name="Take a special effect off" /></DockPanel></Border>
+                        <DockPanel DataContext="{Binding Advanced}" LastChildFill="False"><Button DockPanel.Dock="Right" Style="{StaticResource ChipButton}" ToolTip="What special effects are and where their numbers come from" Content="About special effects" Command="{Binding AboutSpEffectsCommand}" Margin="4,0,2,6" /></DockPanel>
+                        <Border Style="{StaticResource Line}" DataContext="{Binding Advanced}" ToolTip=""><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Row of CharaInitParam" VerticalAlignment="Center" Margin="24,0,0,0" /><c:FunctionChip DockPanel.Dock="Right" Width="70" HorizontalContentAlignment="Stretch" Id="a.init" Label="Swap" /><TextBox DockPanel.Dock="Right" Style="{StaticResource HintBox}" Height="22" Width="96" Tag="ID" Text="{Binding CharaInitId, UpdateSourceTrigger=PropertyChanged}" MaxLength="10" AutomationProperties.Name="Row of CharaInitParam" /></DockPanel></Border>
+                        <Border Style="{StaticResource Line}" DataContext="{Binding Event}" ToolTip=""><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Is this event on?" VerticalAlignment="Center" Margin="24,0,0,0" /><c:FunctionChip DockPanel.Dock="Right" Width="70" HorizontalContentAlignment="Stretch" Id="v.get" Label="Ask" /><TextBlock DockPanel.Dock="Right" Text="{Binding EventStatusText}" Foreground="{Binding EventStatusColor}" VerticalAlignment="Center" Margin="8,0,0,0" /><TextBox DockPanel.Dock="Right" Style="{StaticResource HintBox}" Height="22" Width="96" Tag="event" Text="{Binding GetFlagId, UpdateSourceTrigger=PropertyChanged}" MaxLength="10" AutomationProperties.Name="Is this event on?" /></DockPanel></Border>
+                        <Border Style="{StaticResource Line}" DataContext="{Binding Event}" ToolTip=""><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Set an event" VerticalAlignment="Center" Margin="24,0,0,0" /><c:FunctionChip DockPanel.Dock="Right" Width="70" HorizontalContentAlignment="Stretch" Id="v.set" Label="Set" /><ComboBox DockPanel.Dock="Right" Width="62" Height="24" SelectedIndex="{Binding FlagStateIndex}" Margin="4,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="On or off"><ComboBoxItem Content="on" /><ComboBoxItem Content="off" /></ComboBox><TextBox DockPanel.Dock="Right" Style="{StaticResource HintBox}" Height="22" Width="96" Tag="event" Text="{Binding SetFlagId, UpdateSourceTrigger=PropertyChanged}" MaxLength="10" AutomationProperties.Name="Set an event" /></DockPanel></Border>
+                    </StackPanel>
+                </c:FunctionBox>
+                <c:FunctionBox Tab="Advanced" Group="Events" />
+            </c:Columns>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

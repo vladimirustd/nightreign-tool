@@ -1,0 +1,50 @@
+﻿// 
+
+namespace NightreignTool.Enums;
+
+public enum AsmScript
+{
+    InfinitePoise,
+    NoGrab,
+    NoGrab1_1_5,
+    GiveRunes,
+    ReduceTargetView,
+    ForceActSequence,
+    LockedTarget,
+    TargetNoStagger,
+    DisableAllExceptTarget,
+    EntityLockHp,
+    NoClip_InAirTimer,
+    NoClip_Keyboard,
+    NoClip_Triggers,
+    NoClip_UpdateCoords,
+    SetEvent,
+    GetEvent,
+    EventLogHook,
+    ExecuteTalkCommand,
+    CreateNpcTalk,
+    ExecuteEnvQuery,
+    LuaDoString,
+    SaveAttackInfo,
+    SaveAttackInfo1_1_5,
+    GetChrIns,
+    LocalToMapCoords,
+    ExecuteEmevdCommand,
+    SetSpEffect,
+    RemoveSpEffect,
+    ItemSpawn,
+    PlayerLockHp,
+    ActionRequestIntercept,
+    DamageMultiplier,
+
+    LevelUp,
+    PoiseMultiplier,
+
+    AiRequestAttackCooldown,
+    MatrixVectorProduct,
+    ChangeHero,
+    WarpPlayer,
+    MultiplayerQuickMatch,
+    MultiplayerGameThread,
+    TargetViewRevenantFilter
+}

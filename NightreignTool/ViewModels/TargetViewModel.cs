@@ -1,0 +1,1589 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Input;
+using NightreignTool.Core;
+using NightreignTool.Enums;
+using NightreignTool.GameIds;
+using NightreignTool.Interfaces;
+using NightreignTool.Services;
+using NightreignTool.Utilities;
+using NightreignTool.Views.Windows;
+
+namespace NightreignTool.ViewModels
+{
+    public class TargetViewModel : BaseViewModel
+    {
+        private nint _currentTargetChrIns;
+
+        private float _targetDesiredSpeed = -1f;
+        private const float DefaultSpeed = 1f;
+        private const float Epsilon = 0.0001f;
+
+        private AttackInfoWindow _attackInfoWindow;
+        private readonly AttackInfoViewModel _attackInfoViewModel = new();
+
+        private ResistancesWindow _resistancesWindow;
+
+        private DefensesWindow _defensesWindow;
+
+        private readonly SpEffectViewModel _spEffectViewModel = new();
+        private SpEffectsWindow _spEffectsWindow;
+
+        private readonly ITargetService _targetService;
+        private readonly IEnemyService _enemyService;
+        private readonly IAttackInfoService _attackInfoService;
+
+        private readonly HotkeyManager _hotkeyManager;
+        private readonly ISpEffectService _spEffectService;
+        private readonly IEmevdService _emevdService;
+        private readonly IGameTickService _gameTickService;
+        private readonly IAiWindowService _aiWindowService;
+        private readonly IMultiplayerGuardService _multiplayerGuardService;
+
+        private DateTime _forceActSequenceLastExecuted = DateTime.MinValue;
+        private static readonly TimeSpan ForceActSequenceCooldown = TimeSpan.FromSeconds(2);
+
+        public TargetViewModel(ITargetService targetService, IStateService stateService,
+            IMultiplayerGuardService multiplayerGuardService, IEnemyService enemyService,
+            IAttackInfoService attackInfoService, HotkeyManager hotkeyManager, ISpEffectService spEffectService,
+            IEmevdService emevdService, IGameTickService gameTickService, IAiWindowService aiWindowService)
+        {
+            _targetService = targetService;
+            _multiplayerGuardService = multiplayerGuardService;
+            _enemyService = enemyService;
+            _attackInfoService = attackInfoService;
+            _hotkeyManager = hotkeyManager;
+            _spEffectService = spEffectService;
+            _emevdService = emevdService;
+            _gameTickService = gameTickService;
+            _aiWindowService = aiWindowService;
+            RegisterHotkeys();
+
+            ShowPoise = SettingsManager.Default.ResistancesShowPoise;
+            ShowSleep = SettingsManager.Default.ResistancesShowSleep;
+            ShowPoison = SettingsManager.Default.ResistancesShowPoison;
+            ShowRot = SettingsManager.Default.ResistancesShowRot;
+            ShowFrost = SettingsManager.Default.ResistancesShowFrost;
+            ShowBleed = SettingsManager.Default.ResistancesShowBleed;
+            ShowMadness = SettingsManager.Default.ResistancesShowMadness;
+            ShowDeathBlight = SettingsManager.Default.ResistancesShowDeathBlight;
+            ShowCombatInfo = SettingsManager.Default.ResistancesShowCombatInfo;
+
+            stateService.Subscribe(State.Loaded, OnGameLoaded);
+            stateService.Subscribe(State.NotLoaded, OnGameNotLoaded);
+            stateService.Subscribe(State.FadedIn, OnFadedIn);
+            stateService.Subscribe(State.CheatsAllowed, OnCheatsAllowed);
+            stateService.Subscribe(State.CheatsChecking, UpdateOptionsAvailability);
+            stateService.Subscribe(State.CheatsBlocked, OnCheatsBlocked);
+
+            SetHpCommand = new DelegateCommand(parameter => SafeExecute(() => SetHp(parameter)));
+            SetHpPercentageCommand = new DelegateCommand(parameter => SafeExecute(() => SetHpPercentage(parameter)));
+            SetCustomHpCommand = new DelegateCommand(() => SafeExecute(SetCustomHp));
+            ForActSequenceCommand = new DelegateCommand(() => SafeExecute(ForceActSequence));
+            PlayAnimationCommand = new DelegateCommand(() => SafeExecute(PlayAnimation));
+        }
+
+        #region Commands
+
+        public ICommand SetHpCommand { get; set; }
+        public ICommand SetHpPercentageCommand { get; set; }
+        public ICommand SetCustomHpCommand { get; set; }
+        public ICommand ForActSequenceCommand { get; set; }
+        public ICommand PlayAnimationCommand { get; set; }
+
+        #endregion
+
+        #region Properties
+
+        private bool _areOptionsEnabled;
+
+        public bool AreOptionsEnabled
+        {
+            get => _areOptionsEnabled;
+            set => SetProperty(ref _areOptionsEnabled, value);
+        }
+
+        private bool _isValidTarget;
+
+        public bool IsValidTarget
+        {
+            get => _isValidTarget;
+            set => SetProperty(ref _isValidTarget, value);
+        }
+
+        private bool _isTargetOptionsEnabled;
+
+        public bool IsTargetOptionsEnabled
+        {
+            get => _isTargetOptionsEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isTargetOptionsEnabled, value, _multiplayerGuardService))
+                    return;
+                if (value)
+                {
+                    if (!AreToggleWritesReady) return;
+                    _targetService.ToggleTargetHook(true);
+                    _gameTickService.Subscribe(TargetTick);
+                }
+                else
+                {
+                    _gameTickService.Unsubscribe(TargetTick);
+                    IsShowAiInfoEnabled = false;
+                    IsShowDefensesEnabled = false;
+                    IsShowAttackInfoEnabled = false;
+                    IsShowSpEffectEnabled = false;
+                    IsRepeatActEnabled = false;
+                    IsResistancesWindowOpen = false;
+                    IsFreezeHealthEnabled = false;
+                    IsDisableAllExceptTargetEnabled = false;
+                    IsNoStaggerEnabled = false;
+                    IsDrawCritViewEnabled = false;
+                    IsDrawBackstabViewEnabled = false;
+                    IsDrawNavigationPathEnabled = false;
+                    IsDrawSkeletonEnabled = false;
+                    IsTargetingViewEnabled = false;
+                    _enemyService.UnhookForceAct();
+                    _targetService.ReleaseAll(); // whoever was a target is again as it was
+                    SetProperty(ref _isFreezeAiEnabled, false, nameof(IsFreezeAiEnabled));
+                    SetProperty(ref _isNoAttackEnabled, false, nameof(IsNoAttackEnabled));
+                    SetProperty(ref _isNoMoveEnabled, false, nameof(IsNoMoveEnabled));
+                    SetProperty(ref _forceAct, 0, nameof(ForceAct));
+                    SetProperty(ref _targetSpeed, DefaultSpeed, nameof(TargetSpeed));
+                    _currentTargetChrIns = 0;
+                    _targetService.ToggleTargetHook(false);
+                }
+
+                RefreshResistancesWindow();
+            }
+        }
+
+        private float _currentPoise;
+
+        public float CurrentPoise
+        {
+            get => _currentPoise;
+            set => SetProperty(ref _currentPoise, value);
+        }
+
+        private float _maxPoise;
+
+        public float MaxPoise
+        {
+            get => _maxPoise;
+            set => SetProperty(ref _maxPoise, value);
+        }
+
+        private float _poiseTimer;
+
+        public float PoiseTimer
+        {
+            get => _poiseTimer;
+            set => SetProperty(ref _poiseTimer, value);
+        }
+
+        private bool _showPoise;
+
+        public bool ShowPoise
+        {
+            get => _showPoise;
+            set
+            {
+                SetProperty(ref _showPoise, value);
+                RefreshResistancesWindow();
+                SettingsManager.Default.ResistancesShowPoise = value;
+                SettingsManager.Default.Save();
+                UpdateShowAllState();
+            }
+        }
+
+        private int _currentPoison;
+
+        public int CurrentPoison
+        {
+            get => _currentPoison;
+            set => SetProperty(ref _currentPoison, value);
+        }
+
+        private int _maxPoison;
+
+        public int MaxPoison
+        {
+            get => _maxPoison;
+            set => SetProperty(ref _maxPoison, value);
+        }
+
+        private bool _showPoison;
+
+        public bool ShowPoison
+        {
+            get => _showPoison;
+            set
+            {
+                SetProperty(ref _showPoison, value);
+                RefreshResistancesWindow();
+                SettingsManager.Default.ResistancesShowPoison = value;
+                SettingsManager.Default.Save();
+                UpdateShowAllState();
+            }
+        }
+
+        private bool _isPoisonImmune;
+
+        public bool IsPoisonImmune
+        {
+            get => _isPoisonImmune;
+            set => SetProperty(ref _isPoisonImmune, value);
+        }
+
+        private int _currentBleed;
+
+        public int CurrentBleed
+        {
+            get => _currentBleed;
+            set => SetProperty(ref _currentBleed, value);
+        }
+
+        private int _maxBleed;
+
+        public int MaxBleed
+        {
+            get => _maxBleed;
+            set => SetProperty(ref _maxBleed, value);
+        }
+
+        private bool _showBleed;
+
+        public bool ShowBleed
+        {
+            get => _showBleed;
+            set
+            {
+                SetProperty(ref _showBleed, value);
+                RefreshResistancesWindow();
+                SettingsManager.Default.ResistancesShowBleed = value;
+                SettingsManager.Default.Save();
+                UpdateShowAllState();
+            }
+        }
+
+        private bool _isBleedImmune;
+
+        public bool IsBleedImmune
+        {
+            get => _isBleedImmune;
+            set => SetProperty(ref _isBleedImmune, value);
+        }
+
+        private int _currentRot;
+
+        public int CurrentRot
+        {
+            get => _currentRot;
+            set => SetProperty(ref _currentRot, value);
+        }
+
+        private int _maxRot;
+
+        public int MaxRot
+        {
+            get => _maxRot;
+            set => SetProperty(ref _maxRot, value);
+        }
+
+        private bool _showRot;
+
+        public bool ShowRot
+        {
+            get => _showRot;
+            set
+            {
+                SetProperty(ref _showRot, value);
+                RefreshResistancesWindow();
+                SettingsManager.Default.ResistancesShowRot = value;
+                SettingsManager.Default.Save();
+                UpdateShowAllState();
+            }
+        }
+
+        private bool _isRotImmune;
+
+        public bool IsRotImmune
+        {
+            get => _isRotImmune;
+            set => SetProperty(ref _isRotImmune, value);
+        }
+
+        private int _currentFrost;
+
+        public int CurrentFrost
+        {
+            get => _currentFrost;
+            set => SetProperty(ref _currentFrost, value);
+        }
+
+        private int _maxFrost;
+
+        public int MaxFrost
+        {
+            get => _maxFrost;
+            set => SetProperty(ref _maxFrost, value);
+        }
+
+        private bool _showFrost;
+
+        public bool ShowFrost
+        {
+            get => _showFrost;
+            set
+            {
+                SetProperty(ref _showFrost, value);
+                RefreshResistancesWindow();
+                SettingsManager.Default.ResistancesShowFrost = value;
+                SettingsManager.Default.Save();
+                UpdateShowAllState();
+            }
+        }
+
+        private bool _isFrostImmune;
+
+        public bool IsFrostImmune
+        {
+            get => _isFrostImmune;
+            set => SetProperty(ref _isFrostImmune, value);
+        }
+
+        private int _currentSleep;
+
+        public int CurrentSleep
+        {
+            get => _currentSleep;
+            set => SetProperty(ref _currentSleep, value);
+        }
+
+        private int _maxSleep;
+
+        public int MaxSleep
+        {
+            get => _maxSleep;
+            set => SetProperty(ref _maxSleep, value);
+        }
+
+        private int _currentMadness;
+
+        public int CurrentMadness
+        {
+            get => _currentMadness;
+            set => SetProperty(ref _currentMadness, value);
+        }
+
+        private int _maxMadness;
+
+        public int MaxMadness
+        {
+            get => _maxMadness;
+            set => SetProperty(ref _maxMadness, value);
+        }
+
+        private bool _showMadness;
+
+        public bool ShowMadness
+        {
+            get => _showMadness;
+            set
+            {
+                SetProperty(ref _showMadness, value);
+                RefreshResistancesWindow();
+                SettingsManager.Default.ResistancesShowMadness = value;
+                SettingsManager.Default.Save();
+                UpdateShowAllState();
+            }
+        }
+
+        private int _currentDeathBlight;
+
+        public int CurrentDeathBlight
+        {
+            get => _currentDeathBlight;
+            set => SetProperty(ref _currentDeathBlight, value);
+        }
+
+        private int _maxDeathBlight;
+
+        public int MaxDeathBlight
+        {
+            get => _maxDeathBlight;
+            set => SetProperty(ref _maxDeathBlight, value);
+        }
+
+        private bool _showDeathBlight;
+
+        public bool ShowDeathBlight
+        {
+            get => _showDeathBlight;
+            set
+            {
+                SetProperty(ref _showDeathBlight, value);
+                RefreshResistancesWindow();
+                SettingsManager.Default.ResistancesShowDeathBlight = value;
+                SettingsManager.Default.Save();
+                UpdateShowAllState();
+            }
+        }
+
+        private bool _showSleep;
+
+        public bool ShowSleep
+        {
+            get => _showSleep;
+            set
+            {
+                SetProperty(ref _showSleep, value);
+                RefreshResistancesWindow();
+                SettingsManager.Default.ResistancesShowSleep = value;
+                SettingsManager.Default.Save();
+                UpdateShowAllState();
+            }
+        }
+
+        private bool _isSleepImmune;
+
+        public bool IsSleepImmune
+        {
+            get => _isSleepImmune;
+            set => SetProperty(ref _isSleepImmune, value);
+        }
+
+        private bool _isMadnessImmune;
+
+        public bool IsMadnessImmune
+        {
+            get => _isMadnessImmune;
+            set => SetProperty(ref _isMadnessImmune, value);
+        }
+
+        private bool _isDeathBlightImmune;
+
+        public bool IsDeathBlightImmune
+        {
+            get => _isDeathBlightImmune;
+            set => SetProperty(ref _isDeathBlightImmune, value);
+        }
+
+        private bool _showAllResistances;
+
+        public bool ShowAllResistances
+        {
+            get => _showAllResistances;
+            set
+            {
+                if (SetProperty(ref _showAllResistances, value))
+                {
+                    UpdateResistancesDisplay();
+                }
+            }
+        }
+
+        private float _standardDefense;
+
+        public float StandardDefense
+        {
+            get => _standardDefense;
+            set => SetProperty(ref _standardDefense, value);
+        }
+
+        private float _slashDefense;
+
+        public float SlashDefense
+        {
+            get => _slashDefense;
+            set => SetProperty(ref _slashDefense, value);
+        }
+
+        private float _strikeDefense;
+
+        public float StrikeDefense
+        {
+            get => _strikeDefense;
+            set => SetProperty(ref _strikeDefense, value);
+        }
+
+        private float _thrustDefense;
+
+        public float ThrustDefense
+        {
+            get => _thrustDefense;
+            set => SetProperty(ref _thrustDefense, value);
+        }
+
+        private float _magicDefense;
+
+        public float MagicDefense
+        {
+            get => _magicDefense;
+            set => SetProperty(ref _magicDefense, value);
+        }
+
+        private float _fireDefense;
+
+        public float FireDefense
+        {
+            get => _fireDefense;
+            set => SetProperty(ref _fireDefense, value);
+        }
+
+        private float _lightningDefense;
+
+        public float LightningDefense
+        {
+            get => _lightningDefense;
+            set => SetProperty(ref _lightningDefense, value);
+        }
+
+        private float _holyDefense;
+
+        public float HolyDefense
+        {
+            get => _holyDefense;
+            set => SetProperty(ref _holyDefense, value);
+        }
+
+        private bool _isFreezeAiEnabled;
+
+        /// <summary>The target itself was changed here, not only what is shown of it; what it is like by nature does not count.</summary>
+        public bool ChangesTarget => IsTargetOptionsEnabled && (IsNoStaggerEnabled || _targetService.IsChanged());
+
+        public bool IsFreezeAiEnabled
+        {
+            get => _isFreezeAiEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (SetProperty(ref _isFreezeAiEnabled, value))
+                {
+                    _targetService.ToggleTargetAi(_isFreezeAiEnabled);
+                }
+            }
+        }
+
+        private bool _isNoAttackEnabled;
+
+        public bool IsNoAttackEnabled
+        {
+            get => _isNoAttackEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (SetProperty(ref _isNoAttackEnabled, value))
+                {
+                    _targetService.ToggleNoAttack(_isNoAttackEnabled);
+                }
+            }
+        }
+
+        private bool _isNoMoveEnabled;
+
+        public bool IsNoMoveEnabled
+        {
+            get => _isNoMoveEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (SetProperty(ref _isNoMoveEnabled, value))
+                {
+                    _targetService.ToggleNoMove(_isNoMoveEnabled);
+                }
+            }
+        }
+
+        private bool _isRepeatActEnabled;
+
+        public bool IsRepeatActEnabled
+        {
+            get => _isRepeatActEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (!SetProperty(ref _isRepeatActEnabled, value)) return;
+
+                bool isRepeating = _targetService.IsTargetRepeating();
+
+                switch (value)
+                {
+                    case true when !isRepeating:
+                        _targetService.ToggleRepeatAct(true);
+                        ForceAct = _targetService.GetLastAct();
+                        break;
+                    case false when isRepeating:
+                        _targetService.ToggleRepeatAct(false);
+                        ForceAct = 0;
+                        break;
+                }
+            }
+        }
+
+        private int _forceAct;
+
+        public int ForceAct
+        {
+            get => _forceAct;
+            set
+            {
+                if (!AreOptionsEnabled && value != 0) return;
+                if (!_isGameLoaded) return;
+                if (!SetProperty(ref _forceAct, value)) return;
+                _targetService.ForceAct(_forceAct);
+                if (_forceAct == 0) IsRepeatActEnabled = false;
+            }
+        }
+
+        private int _lastAct;
+
+        public int LastAct
+        {
+            get => _lastAct;
+            set => SetProperty(ref _lastAct, value);
+        }
+
+        private int _currentAnimation;
+
+        public int CurrentAnimation
+        {
+            get => _currentAnimation;
+            set => SetProperty(ref _currentAnimation, value);
+        }
+
+        private string _forceAnimationId;
+
+        public string ForceAnimationId
+        {
+            get => _forceAnimationId;
+            set => SetProperty(ref _forceAnimationId, value);
+        }
+
+        private string _customHp = "1";
+
+        public string CustomHp
+        {
+            get => _customHp;
+            set => SetProperty(ref _customHp, value);
+        }
+
+        private int _currentHealth;
+
+        public int CurrentHealth
+        {
+            get => _currentHealth;
+            set
+            {
+                SetProperty(ref _currentHealth, value);
+                OnPropertyChanged(nameof(HealthPercentage));
+            }
+        }
+
+        private int _maxHealth;
+
+        public int MaxHealth
+        {
+            get => _maxHealth;
+            set
+            {
+                SetProperty(ref _maxHealth, value);
+                OnPropertyChanged(nameof(HealthPercentage));
+            }
+        }
+
+        public string HealthPercentage => MaxHealth > 0
+            ? (CurrentHealth / (double)MaxHealth * 100).ToString("F1")
+            : "0.0";
+
+        private bool _isFreezeHealthEnabled;
+
+        public bool IsFreezeHealthEnabled
+        {
+            get => _isFreezeHealthEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (!SetProperty(ref _isFreezeHealthEnabled, value)) return;
+                _targetService.ToggleTargetNoDamage(_isFreezeHealthEnabled);
+                _targetService.ToggleLockHp(_isFreezeHealthEnabled);
+            }
+        }
+
+        private bool _showCombatInfo;
+
+        public bool ShowCombatInfo
+        {
+            get => _showCombatInfo;
+            set
+            {
+                if (SetProperty(ref _showCombatInfo, value))
+                {
+                    SettingsManager.Default.ResistancesShowCombatInfo = value;
+                    SettingsManager.Default.Save();
+                }
+            }
+        }
+
+        private float _targetSpeed;
+
+        public float TargetSpeed
+        {
+            get => _targetSpeed;
+            set
+            {
+                if (!AreOptionsEnabled && value != DefaultSpeed)
+                    return;
+                if (!_isGameLoaded)
+                    return;
+                if (SetProperty(ref _targetSpeed, value))
+                {
+                    _targetService.SetSpeed(value);
+                }
+            }
+        }
+
+        private bool _isTargetingViewEnabled;
+
+        public bool IsTargetingViewEnabled
+        {
+            get => _isTargetingViewEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (!SetProperty(ref _isTargetingViewEnabled, value)) return;
+                _targetService.ToggleTargetingView(_isTargetingViewEnabled);
+            }
+        }
+
+        private bool _isNoStaggerEnabled;
+
+        public bool IsNoStaggerEnabled
+        {
+            get => _isNoStaggerEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (!SetProperty(ref _isNoStaggerEnabled, value)) return;
+                _targetService.ToggleNoStagger(_isNoStaggerEnabled);
+            }
+        }
+
+        private bool _isDisableAllExceptTargetEnabled;
+
+        public bool IsDisableAllExceptTargetEnabled
+        {
+            get => _isDisableAllExceptTargetEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (!SetProperty(ref _isDisableAllExceptTargetEnabled, value)) return;
+                _targetService.ToggleDisableAllExceptTarget(_isDisableAllExceptTargetEnabled);
+            }
+        }
+
+        private string _actSequence;
+
+        public string ActSequence
+        {
+            get => _actSequence;
+            set => SetProperty(ref _actSequence, value);
+        }
+
+        private bool _isShowDefensesEnabled;
+
+        public bool IsShowDefensesEnabled
+        {
+            get => _isShowDefensesEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (!SetProperty(ref _isShowDefensesEnabled, value)) return;
+                if (_isShowDefensesEnabled) OpenDefenseWindow();
+                else CloseDefensesWindow();
+            }
+        }
+
+        private bool _isShowAttackInfoEnabled;
+
+        public bool IsShowAttackInfoEnabled
+        {
+            get => _isShowAttackInfoEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (SetProperty(ref _isShowAttackInfoEnabled, value))
+                {
+                    if (_isShowAttackInfoEnabled) OpenAttackInfoWindow();
+                    else CloseAttackInfoWindow();
+
+                    _attackInfoService.ToggleAttackInfoHook(_isShowAttackInfoEnabled);
+                }
+            }
+        }
+
+        private bool _isShowSpEffectEnabled;
+
+        public bool IsShowSpEffectEnabled
+        {
+            get => _isShowSpEffectEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (SetProperty(ref _isShowSpEffectEnabled, value))
+                {
+                    if (_isShowSpEffectEnabled) OpenSpEffectsWindow();
+                    else CloseSpEffectsWindow();
+                }
+            }
+        }
+
+        private bool _isShowAiInfoEnabled;
+
+        public bool IsShowAiInfoEnabled
+        {
+            get => _isShowAiInfoEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (SetProperty(ref _isShowAiInfoEnabled, value))
+                {
+                    if (_isShowAiInfoEnabled) OpenAiWindow();
+                    else CloseTargetAiWindow();
+                }
+            }
+        }
+
+        private bool _isDrawCritViewEnabled;
+
+        public bool IsDrawCritViewEnabled
+        {
+            get => _isDrawCritViewEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (!SetProperty(ref _isDrawCritViewEnabled, value)) return;
+                _targetService.SetDrawCritView(_isDrawCritViewEnabled);
+            }
+        }
+
+        private bool _isDrawBackstabViewEnabled;
+
+        public bool IsDrawBackstabViewEnabled
+        {
+            get => _isDrawBackstabViewEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (!SetProperty(ref _isDrawBackstabViewEnabled, value)) return;
+                _targetService.SetDrawBackstabView(_isDrawBackstabViewEnabled);
+            }
+        }
+
+        private bool _isDrawNavigationPathEnabled;
+
+        public bool IsDrawNavigationPathEnabled
+        {
+            get => _isDrawNavigationPathEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (!SetProperty(ref _isDrawNavigationPathEnabled, value)) return;
+                _targetService.SetDrawNavigationPath(_isDrawNavigationPathEnabled);
+            }
+        }
+        
+        private bool _isDrawSkeletonEnabled;
+
+        public bool IsDrawSkeletonEnabled
+        {
+            get => _isDrawSkeletonEnabled;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (!SetProperty(ref _isDrawSkeletonEnabled, value)) return;
+                _targetService.SetDrawSkeleton(_isDrawSkeletonEnabled);
+            }
+        }
+
+        private float _dist;
+
+        public float Dist
+        {
+            get => _dist;
+            set => SetProperty(ref _dist, value);
+        }
+
+        private bool _isResistancesWindowOpen;
+
+        public bool IsResistancesWindowOpen
+        {
+            get => _isResistancesWindowOpen;
+            set
+            {
+                if (value && (!AreOptionsEnabled || !IsTargetOptionsEnabled))
+                    return;
+                if (!SetProperty(ref _isResistancesWindowOpen, value)) return;
+                if (value)
+                    OpenResistancesWindow();
+                else
+                    CloseResistancesWindow();
+            }
+        }
+
+        public bool ShowSleepAndNotImmune => ShowSleep && !IsSleepImmune;
+        public bool ShowPoisonAndNotImmune => ShowPoison && !IsPoisonImmune;
+        public bool ShowRotAndNotImmune => ShowRot && !IsRotImmune;
+        public bool ShowFrostAndNotImmune => ShowFrost && !IsFrostImmune;
+        public bool ShowBleedAndNotImmune => ShowBleed && !IsBleedImmune;
+        public bool ShowMadnessAndNotImmune => ShowMadness && !IsMadnessImmune;
+        public bool ShowDeathBlightAndNotImmune => ShowDeathBlight && !IsDeathBlightImmune;
+
+        #endregion
+
+        #region Private Methods
+
+        private bool _isGameLoaded;
+
+        private bool _isFadedIn;
+
+        protected override bool AreToggleWritesReady => _isGameLoaded && _isFadedIn;
+        public bool IsTabEnabled => true;
+
+        private void OnGameLoaded()
+        {
+            _isGameLoaded = true;
+            _isFadedIn = false;
+            UpdateOptionsAvailability();
+        }
+
+
+        private void OnCheatsAllowed()
+        {
+            UpdateOptionsAvailability();
+            ResumeTargetUpdates();
+        }
+
+        private void ResumeTargetUpdates()
+        {
+            if (!AreToggleWritesReady || !IsTargetOptionsEnabled || !_multiplayerGuardService.CanEnableCheats)
+                return;
+            _targetService.ToggleTargetHook(true);
+            // another game may run by now, whose code nobody has changed yet
+            if (IsNoStaggerEnabled) _targetService.ToggleNoStagger(true);
+            if (IsDisableAllExceptTargetEnabled) _targetService.ToggleDisableAllExceptTarget(true);
+            if (IsShowAttackInfoEnabled) _attackInfoService.ToggleAttackInfoHook(true);
+            _gameTickService.Subscribe(TargetTick);
+        }
+
+        private void OnFadedIn()
+        {
+            _isFadedIn = true;
+            _multiplayerGuardService.RefreshSession();
+            UpdateOptionsAvailability();
+            if (!_multiplayerGuardService.CanEnableCheats)
+            {
+                OnCheatsBlocked();
+                return;
+            }
+
+            ResumeTargetUpdates();
+        }
+
+        private void OnCheatsBlocked()
+        {
+            if (_multiplayerGuardService.CanEnableCheats) return;
+            UpdateOptionsAvailability();
+            IsTargetOptionsEnabled = false;
+        }
+
+        private void UpdateOptionsAvailability()
+        {
+            AreOptionsEnabled = AreToggleWritesReady;
+            OnPropertyChanged(nameof(IsTabEnabled));
+        }
+
+        private void SafeExecute(Action action)
+        {
+            if (!AreToggleWritesReady)
+                return;
+            if (!_multiplayerGuardService.TryToEnableCheats())
+                return;
+            action();
+        }
+
+        private void OnGameNotLoaded()
+        {
+            _gameTickService.Unsubscribe(TargetTick);
+            _isGameLoaded = false;
+            _isFadedIn = false;
+            IsShowAiInfoEnabled = false;
+            _aiWindowService.CloseAllAiWindows(); // also those opened elsewhere: their enemies are gone too
+            _currentTargetChrIns = 0;
+            _targetService.Forget();
+            IsValidTarget = false;
+            LastAct = 0;
+            _forceAct = 0;
+            OnPropertyChanged(nameof(ForceAct));
+            _enemyService.UnhookForceAct();
+            UpdateOptionsAvailability();
+        }
+
+        private void RegisterHotkeys()
+        {
+            _hotkeyManager.RegisterAction(HotkeyActions.EnableTargetOptions,
+                () => SafeExecute(() => { IsTargetOptionsEnabled = !IsTargetOptionsEnabled; }));
+            _hotkeyManager.RegisterAction(HotkeyActions.KillTarget,
+                () => SafeExecute(() => ExecuteTargetAction(() => SetHp(0))));
+            _hotkeyManager.RegisterAction(HotkeyActions.SetTargetMaxHp,
+                () => SafeExecute(() => ExecuteTargetAction(() => SetHpPercentage(100))));
+            _hotkeyManager.RegisterAction(HotkeyActions.SetTargetCustomHp,
+                () => SafeExecute(() => ExecuteTargetAction(SetCustomHp)));
+            _hotkeyManager.RegisterAction(HotkeyActions.ShowAllResistances, () => SafeExecute(() =>
+            {
+                if (!IsTargetOptionsEnabled)
+                    IsTargetOptionsEnabled = true;
+                _showAllResistances = !_showAllResistances;
+                UpdateResistancesDisplay();
+            }));
+            _hotkeyManager.RegisterAction(HotkeyActions.FreezeTargetHp,
+                () => SafeExecute(() => ExecuteTargetAction(() => IsFreezeHealthEnabled = !IsFreezeHealthEnabled)));
+            _hotkeyManager.RegisterAction(HotkeyActions.IncreaseTargetSpeed,
+                () => SafeExecute(() => ExecuteTargetAction(() => SetSpeed(Math.Min(5, TargetSpeed + 0.25f)))));
+            _hotkeyManager.RegisterAction(HotkeyActions.DecreaseTargetSpeed,
+                () => SafeExecute(() => ExecuteTargetAction(() => SetSpeed(Math.Max(0, TargetSpeed - 0.25f)))));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleTargetSpeed,
+                () => SafeExecute(() => ExecuteTargetAction(ToggleTargetSpeed)));
+            _hotkeyManager.RegisterAction(HotkeyActions.IncrementForceAct,
+                () => SafeExecute(() => ExecuteTargetAction(() => ForceAct = ForceAct >= 99 ? 0 : ForceAct + 1)));
+            _hotkeyManager.RegisterAction(HotkeyActions.DecrementForceAct,
+                () => SafeExecute(() => ExecuteTargetAction(() => ForceAct = ForceAct <= 0 ? 99 : ForceAct - 1)));
+            _hotkeyManager.RegisterAction(HotkeyActions.SetForceActToZero,
+                () => SafeExecute(() => ExecuteTargetAction(() => ForceAct = 0)));
+            _hotkeyManager.RegisterAction(HotkeyActions.DisableTargetAi,
+                () => SafeExecute(() => ExecuteTargetAction(() => IsFreezeAiEnabled = !IsFreezeAiEnabled)));
+            _hotkeyManager.RegisterAction(HotkeyActions.DisableAllExceptTargetAi,
+                () => SafeExecute(() =>
+                    ExecuteTargetAction(() => IsDisableAllExceptTargetEnabled = !IsDisableAllExceptTargetEnabled)));
+            _hotkeyManager.RegisterAction(HotkeyActions.TargetNoStagger,
+                () => SafeExecute(() => ExecuteTargetAction(() => IsNoStaggerEnabled = !IsNoStaggerEnabled)));
+            _hotkeyManager.RegisterAction(HotkeyActions.TargetRepeatAct,
+                () => SafeExecute(() => ExecuteTargetAction(() => IsRepeatActEnabled = !IsRepeatActEnabled)));
+            _hotkeyManager.RegisterAction(HotkeyActions.TargetTargetingView,
+                () => SafeExecute(() => ExecuteTargetAction(() => IsTargetingViewEnabled = !IsTargetingViewEnabled)));
+            _hotkeyManager.RegisterAction(HotkeyActions.ShowAttackInfo,
+                () => SafeExecute(() => ExecuteWindowAction(() => IsShowAttackInfoEnabled = !IsShowAttackInfoEnabled)));
+            _hotkeyManager.RegisterAction(HotkeyActions.ShowDefenses,
+                () => SafeExecute(() => ExecuteWindowAction(() => IsShowDefensesEnabled = !IsShowDefensesEnabled)));
+            _hotkeyManager.RegisterAction(HotkeyActions.ShowTargetSpEffects,
+                () => SafeExecute(() => ExecuteWindowAction(() => IsShowSpEffectEnabled = !IsShowSpEffectEnabled)));
+            _hotkeyManager.RegisterAction(HotkeyActions.TargetNoMove,
+                () => SafeExecute(() => ExecuteTargetAction(() => IsNoMoveEnabled = !IsNoMoveEnabled)));
+            _hotkeyManager.RegisterAction(HotkeyActions.TargetNoAttack,
+                () => SafeExecute(() => ExecuteTargetAction(() => IsNoAttackEnabled = !IsNoAttackEnabled)));
+            _hotkeyManager.RegisterAction(HotkeyActions.PopoutResistances,
+                () => SafeExecute(() => ExecuteWindowAction(() => IsResistancesWindowOpen = !IsResistancesWindowOpen)));
+            _hotkeyManager.RegisterAction(HotkeyActions.ForceActSequence,
+                () => SafeExecute(() => ExecuteTargetAction(ForceActSequence)));
+            _hotkeyManager.RegisterAction(HotkeyActions.TogglePoise, () => SafeExecute(() => ShowPoise = !ShowPoise));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleSleep, () => SafeExecute(() => ShowSleep = !ShowSleep));
+            _hotkeyManager.RegisterAction(HotkeyActions.TogglePoison,
+                () => SafeExecute(() => ShowPoison = !ShowPoison));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleRot, () => SafeExecute(() => ShowRot = !ShowRot));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleFrost, () => SafeExecute(() => ShowFrost = !ShowFrost));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleBleed, () => SafeExecute(() => ShowBleed = !ShowBleed));
+            _hotkeyManager.RegisterAction(HotkeyActions.AiInfo,
+                () => SafeExecute(() => ExecuteTargetAction(ShowAiWindow)));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleMadness,
+                () => SafeExecute(() => ShowMadness = !ShowMadness));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleDeathblight,
+                () => SafeExecute(() => ShowDeathBlight = !ShowDeathBlight));
+            _hotkeyManager.RegisterAction(HotkeyActions.DrawStance,
+                () => SafeExecute(() => IsDrawCritViewEnabled = !IsDrawCritViewEnabled));
+            _hotkeyManager.RegisterAction(HotkeyActions.DrawBackstab,
+                () => SafeExecute(() => IsDrawBackstabViewEnabled = !IsDrawBackstabViewEnabled));
+            _hotkeyManager.RegisterAction(HotkeyActions.DrawTargetNav,
+                () => SafeExecute(() => IsDrawNavigationPathEnabled = !IsDrawNavigationPathEnabled));
+            _hotkeyManager.RegisterAction(HotkeyActions.DrawSkeleton,
+                () => SafeExecute(() => IsDrawSkeletonEnabled = !IsDrawSkeletonEnabled));
+            _hotkeyManager.RegisterAction(HotkeyActions.PlayAnimation,
+                () => SafeExecute(() => ExecuteTargetAction(PlayAnimation)));
+        }
+
+        private async void ExecuteTargetAction(Action action)
+        {
+            if (!AreOptionsEnabled)
+                return;
+            if (!IsTargetOptionsEnabled)
+            {
+                IsTargetOptionsEnabled = true;
+                if (!IsTargetOptionsEnabled)
+                    return;
+                await Task.Delay(100);
+            }
+
+            if (!AreOptionsEnabled || !IsTargetOptionsEnabled || !EnsureValidTarget())
+                return;
+            action();
+        }
+
+        private void ExecuteWindowAction(Action action)
+        {
+            if (!AreOptionsEnabled)
+                return;
+            if (!IsTargetOptionsEnabled)
+                IsTargetOptionsEnabled = true;
+            if (!IsTargetOptionsEnabled)
+                return;
+            action();
+        }
+
+        private bool EnsureValidTarget() => IsValidTarget || IsTargetValid();
+
+        private void ToggleTargetSpeed()
+        {
+            if (!IsApproximately(TargetSpeed, DefaultSpeed))
+            {
+                _targetDesiredSpeed = TargetSpeed;
+                SetSpeed(DefaultSpeed);
+            }
+            else if (_targetDesiredSpeed >= 0)
+            {
+                SetSpeed(_targetDesiredSpeed);
+            }
+        }
+
+        private bool IsApproximately(float a, float b) => Math.Abs(a - b) < Epsilon;
+
+        private void SetHp(object parameter) =>
+            _targetService.SetHp(Convert.ToInt32(parameter));
+
+        private void SetHpPercentage(object parameter)
+        {
+            int healthPercentage = Convert.ToInt32(parameter);
+            int newHealth = (int)((long)_targetService.GetMaxHp() * healthPercentage / 100);
+            _targetService.SetHp(newHealth);
+        }
+
+        private void SetCustomHp()
+        {
+            var most = _targetService.GetMaxHp();
+            var (customHp, error) = ParseCustomHp(most);
+            if (customHp == null)
+            {
+                MsgBox.Show(error, "Invalid Input");
+                return;
+            }
+
+            _targetService.SetHp(Math.Clamp(customHp.Value, 0, Math.Max(0, most)));
+        }
+
+        private (int? value, string error) ParseCustomHp(int most)
+        {
+            var input = CustomHp?.Trim();
+            if (string.IsNullOrEmpty(input))
+                return (null, "Please enter a Value");
+
+            if (input.EndsWith("%"))
+            {
+                if (double.TryParse(input.TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture,
+                        out var percent))
+                    return ((int)(percent / 100.0 * most), null);
+                return (null, "Invalid percentage format");
+            }
+
+            if (int.TryParse(input, NumberStyles.Integer, CultureInfo.InvariantCulture, out var absolute))
+                return (absolute, null);
+
+            return (null, "Enter a number or percentage (e.g. 545 or 40%)");
+        }
+
+        private void TargetTick()
+        {
+            if (!IsTargetValid())
+            {
+                IsValidTarget = false;
+                return;
+            }
+
+            IsValidTarget = true;
+            nint chrIns = _targetService.GetTargetChrIns();
+            if (chrIns != _currentTargetChrIns)
+            {
+#if DEBUG
+                uint entityId = _targetService.GetEntityId();
+                int npcThinkParamId = _targetService.GetNpcThinkParamId();
+                int chrId = _targetService.GetNpcChrId();
+                uint npcParamId = _targetService.GetNpcParamId();
+                Console.WriteLine(
+                    $@"EntityId: {entityId} NpcThinkParamId: {npcThinkParamId} NpcParamId: {npcParamId} ChrId: {chrId}");
+                var aiThink = _targetService.GetAiThinkPtr();
+                Console.WriteLine($@"Locked on target chrIns: 0x{(long)chrIns:X} AiThink: 0x{(long)aiThink:X}");
+
+#endif
+                // only shown: writing back what was read would take the enemy from the player who leads it
+                int forceActValue = _targetService.GetForceAct();
+                SetProperty(ref _isFreezeAiEnabled, _targetService.IsAiDisabled(), nameof(IsFreezeAiEnabled));
+                SetProperty(ref _isTargetingViewEnabled, _targetService.IsTargetViewEnabled(), nameof(IsTargetingViewEnabled));
+                SetProperty(ref _isNoMoveEnabled, _targetService.IsNoMoveEnabled(), nameof(IsNoMoveEnabled));
+                SetProperty(ref _isNoAttackEnabled, _targetService.IsNoAttackEnabled(), nameof(IsNoAttackEnabled));
+                SetProperty(ref _forceAct, forceActValue, nameof(ForceAct));
+                SetProperty(ref _isRepeatActEnabled, forceActValue != 0, nameof(IsRepeatActEnabled));
+                SetProperty(ref _isFreezeHealthEnabled, _targetService.IsNoDamageEnabled(), nameof(IsFreezeHealthEnabled));
+                _targetService.ToggleLockHp(IsFreezeHealthEnabled);
+
+                if (IsShowAiInfoEnabled) UpdateAiWindow(_currentTargetChrIns, chrIns);
+                IsDrawCritViewEnabled = _targetService.IsDrawCritViewEnabled();
+                IsDrawBackstabViewEnabled = _targetService.IsDrawBackstabViewEnabled();
+                IsDrawNavigationPathEnabled = _targetService.IsDrawNavigationPathEnabled();
+                IsDrawSkeletonEnabled = _targetService.IsDrawSkeletonEnabled();
+
+                _currentTargetChrIns = chrIns;
+                MaxPoise = _targetService.GetMaxPoise();
+
+                UpdateImmunities();
+                UpdateDefenses();
+                RefreshResistancesWindow();
+            }
+
+
+            CurrentHealth = _targetService.GetCurrentHp();
+            MaxHealth = _targetService.GetMaxHp();
+            LastAct = _targetService.GetLastAct();
+            CurrentAnimation = _targetService.GetCurrentAnimation();
+            SetProperty(ref _targetSpeed, _targetService.GetSpeed(), nameof(TargetSpeed));
+            CurrentPoise = _targetService.GetCurrentPoise();
+            PoiseTimer = _targetService.GetPoiseTimer();
+
+            Dist = _targetService.GetDist();
+
+            UpdateResistances();
+
+
+            if (IsShowAttackInfoEnabled)
+            {
+                var attackInfo = _attackInfoService.PollAttackInfo();
+                if (attackInfo.Count > 0)
+                {
+                    _attackInfoViewModel.AddAttacks(attackInfo);
+                }
+            }
+
+            if (IsShowSpEffectEnabled)
+            {
+                var spEffects = _spEffectService.GetActiveSpEffectList(chrIns);
+                _spEffectViewModel.RefreshEffects(spEffects);
+            }
+        }
+
+
+        private void UpdateResistances()
+        {
+            var resistData = _targetService.GetAllResistances();
+            CurrentPoison = resistData.PoisonCurrent;
+            MaxPoison = resistData.PoisonMax;
+            CurrentRot = resistData.RotCurrent;
+            MaxRot = resistData.RotMax;
+            CurrentBleed = resistData.BleedCurrent;
+            MaxBleed = resistData.BleedMax;
+            CurrentFrost = resistData.FrostCurrent;
+            MaxFrost = resistData.FrostMax;
+            CurrentSleep = resistData.SleepCurrent;
+            MaxSleep = resistData.SleepMax;
+            CurrentMadness = resistData.MadnessCurrent;
+            MaxMadness = resistData.MadnessMax;
+            CurrentDeathBlight = resistData.DeathBlightCurrent;
+            MaxDeathBlight = resistData.DeathBlightMax;
+        }
+
+        private void UpdateImmunities()
+        {
+            bool[] immunities = _targetService.GetImmunities();
+            IsSleepImmune = immunities[0];
+            IsPoisonImmune = immunities[1];
+            IsRotImmune = immunities[2];
+            IsFrostImmune = immunities[3];
+            IsBleedImmune = immunities[4];
+            IsMadnessImmune = immunities[5];
+            IsDeathBlightImmune = immunities[6];
+        }
+
+        private void UpdateDefenses()
+        {
+            float[] defenses = _targetService.GetDefenses();
+            if (defenses.All(d => d == 0)) defenses = [.. defenses.Select(_ => 1f)]; // no row: nothing is known, not "takes no damage"
+            StandardDefense = (1 - defenses[0]) * 100;
+            SlashDefense = (1 - defenses[1]) * 100;
+            StrikeDefense = (1 - defenses[2]) * 100;
+            ThrustDefense = (1 - defenses[3]) * 100;
+            MagicDefense = (1 - defenses[4]) * 100;
+            FireDefense = (1 - defenses[5]) * 100;
+            LightningDefense = (1 - defenses[6]) * 100;
+            HolyDefense = (1 - defenses[7]) * 100;
+        }
+
+        private bool IsTargetValid()
+        {
+            long chrIns = _targetService.GetTargetChrIns();
+            if (chrIns == 0)
+                return false;
+
+            float health = _targetService.GetCurrentHp();
+            float maxHealth = _targetService.GetMaxHp();
+            if (health < 0 || maxHealth <= 0 || health > 10000000 || maxHealth > 10000000)
+                return false;
+
+            if (health > maxHealth * 1.5) return false;
+
+            var position = _targetService.GetLocalCoords();
+
+            if (float.IsNaN(position.X) || float.IsNaN(position.Y) || float.IsNaN(position.Z))
+                return false;
+
+            if (Math.Abs(position.X) > 10000 || Math.Abs(position.Y) > 10000 || Math.Abs(position.Z) > 10000)
+                return false;
+
+            return true;
+        }
+        
+        private void ForceActSequence()
+        {
+            var now = DateTime.UtcNow;
+            if (now - _forceActSequenceLastExecuted < ForceActSequenceCooldown) return;
+            _forceActSequenceLastExecuted = now;
+
+            if (string.IsNullOrWhiteSpace(ActSequence))
+            {
+                MsgBox.Show("Sequence of acts is empty");
+                return;
+            }
+
+            string actSequence = ActSequence.Trim();
+            string[] parts = actSequence.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length > EnemyService.MostActs)
+            {
+                MsgBox.Show($"A sequence has at most {EnemyService.MostActs} acts, this one has {parts.Length}");
+                return;
+            }
+
+            int[] acts = new int[parts.Length];
+
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (!int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int act) ||
+                    act < 0 || act > 99)
+                {
+                    MsgBox.Show("Invalid act: " + parts[i]);
+                    return;
+                }
+
+                acts[i] = act;
+            }
+
+            var npcThinkParamId = _targetService.GetNpcThinkParamId();
+            _enemyService.ForceActSequence(acts, npcThinkParamId);
+        }
+
+        private void OpenDefenseWindow()
+        {
+            _defensesWindow = new DefensesWindow
+            {
+                DataContext = this
+            };
+
+            _defensesWindow.Closed += (s, e) =>
+            {
+                _defensesWindow = null;
+                _isShowDefensesEnabled = false;
+                OnPropertyChanged(nameof(IsShowDefensesEnabled));
+            };
+            _defensesWindow.Show();
+        }
+
+        private void CloseDefensesWindow()
+        {
+            if (_defensesWindow == null || !_defensesWindow.IsVisible) return;
+            _defensesWindow.Close();
+            _defensesWindow = null;
+        }
+
+        private void OpenAttackInfoWindow()
+        {
+            _attackInfoWindow = new AttackInfoWindow
+            {
+                DataContext = _attackInfoViewModel
+            };
+
+            _attackInfoWindow.Closed += (s, e) =>
+            {
+                _attackInfoWindow = null;
+                IsShowAttackInfoEnabled = false;
+            };
+            _attackInfoWindow.Show();
+        }
+
+        private void CloseAttackInfoWindow()
+        {
+            if (_attackInfoWindow == null || !_attackInfoWindow.IsVisible) return;
+            _attackInfoWindow.Close();
+            _attackInfoWindow = null;
+        }
+
+        private void UpdateResistancesDisplay()
+        {
+            if (!IsTargetOptionsEnabled) return;
+
+            // copy first: each Show setter recalculates _showAllResistances
+            bool showAll = _showAllResistances;
+            ShowPoise = showAll;
+            ShowSleep = showAll;
+            ShowPoison = showAll;
+            ShowRot = showAll;
+            ShowFrost = showAll;
+            ShowBleed = showAll;
+            ShowMadness = showAll;
+            ShowDeathBlight = showAll;
+
+            RefreshResistancesWindow();
+        }
+
+        private void UpdateShowAllState()
+        {
+            _showAllResistances = ShowPoise && ShowSleep && ShowPoison && ShowRot && ShowFrost && ShowBleed &&
+                                  ShowMadness && ShowDeathBlight;
+            OnPropertyChanged(nameof(ShowAllResistances));
+        }
+
+        private void OpenResistancesWindow()
+        {
+            if (_resistancesWindow != null && _resistancesWindow.IsVisible) return;
+
+            ShowCombatInfo = SettingsManager.Default.ResistancesShowCombatInfo;
+
+            _resistancesWindow = new ResistancesWindow
+            {
+                DataContext = this
+            };
+            _resistancesWindow.Closed += (s, e) =>
+            {
+                _isResistancesWindowOpen = false;
+                OnPropertyChanged(nameof(IsResistancesWindowOpen));
+            };
+            _resistancesWindow.Show();
+        }
+
+        private void CloseResistancesWindow()
+        {
+            if (_resistancesWindow == null || !_resistancesWindow.IsVisible) return;
+            _resistancesWindow.Close();
+            _resistancesWindow = null;
+        }
+
+        private void RefreshResistancesWindow()
+        {
+            if (!IsResistancesWindowOpen || _resistancesWindow == null) return;
+            _resistancesWindow.DataContext = null;
+            _resistancesWindow.DataContext = this;
+        }
+
+        private void OpenSpEffectsWindow()
+        {
+            _spEffectsWindow = new SpEffectsWindow
+            {
+                DataContext = _spEffectViewModel,
+                Title = "Target Active Special Effects"
+            };
+            _spEffectsWindow.Closed += (s, e) =>
+            {
+                _spEffectsWindow = null;
+                IsShowSpEffectEnabled = false;
+            };
+            _spEffectsWindow.Show();
+        }
+
+        private void CloseSpEffectsWindow()
+        {
+            if (_spEffectsWindow == null || !_spEffectsWindow.IsVisible) return;
+            _spEffectsWindow.Close();
+            _spEffectsWindow = null;
+        }
+        
+
+        private void PlayAnimation()
+        {
+            if (!int.TryParse(ForceAnimationId?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture,
+                    out int animationId))
+            {
+                MsgBox.Show("Enter a valid animation ID", "Invalid Input");
+                return;
+            }
+
+            uint entityId = _targetService.GetEntityId();
+            _emevdService.ExecuteEmevdCommand(Emevd.EmevdCommands.ForceAnimationPlayback(entityId, animationId));
+        }
+
+        /// <summary>For the hotkey: the window goes with the switch on the page, so it also closes with it.</summary>
+        private void ShowAiWindow()
+        {
+            if (IsShowAiInfoEnabled) OpenAiWindow(); // comes to the front
+            else IsShowAiInfoEnabled = true;
+        }
+
+        private void OpenAiWindow()
+        {
+            var chrInsEntry = CreateChrInsEntry(_targetService.GetTargetChrIns());
+
+            _aiWindowService.OpenAiWindow(chrInsEntry, () =>
+            {
+                _isShowAiInfoEnabled = false;
+                OnPropertyChanged(nameof(IsShowAiInfoEnabled));
+            });
+        }
+
+        private void UpdateAiWindow(nint oldTarget, nint newTarget)
+        {
+            var newEntry = CreateChrInsEntry(newTarget);
+            _aiWindowService.UpdateAiWindow(oldTarget, newEntry);
+        }
+
+        private ChrInsEntry CreateChrInsEntry(nint currentTargetChrIns)
+        {
+            return new ChrInsEntry(currentTargetChrIns)
+            {
+                ChrId = _targetService.GetNpcChrId(),
+                NpcParamId = _targetService.GetNpcParamId(),
+                NpcThinkParamId = _targetService.GetNpcThinkParamId(),
+                Name = "Current Target"
+            };
+        }
+
+        private void CloseTargetAiWindow() => _aiWindowService.CloseSpecificWindow(_currentTargetChrIns);
+
+        #endregion
+
+        #region Public Methods
+
+        public void SetSpeed(double value) => TargetSpeed = (float)value;
+
+        #endregion
+    }
+}

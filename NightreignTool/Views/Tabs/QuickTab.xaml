@@ -1,0 +1,67 @@
+<UserControl x:Class="NightreignTool.Views.Tabs.QuickTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:NightreignTool.Controls">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid Margin="12,10,12,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Margin="0,0,4,0">
+                <Border Style="{StaticResource Box}">
+                    <StackPanel>
+                        <TextBlock Text="Favorites" Style="{StaticResource BoxTitle}" />
+                        <TextBlock x:Name="NoFavorites" Style="{StaticResource Dim}" Text="Click the star at the beginning of a line, on any page, and the function stands here too. A right click on a line sets its hotkey and its place in this list." Margin="0,0,0,4" />
+                        <ItemsControl x:Name="Favorites" Focusable="False" />
+                    </StackPanel>
+                </Border>
+                <c:FunctionBox Tab="Quick" Group="At hand" Margin="0,0,-8,0" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                <Border Style="{StaticResource Box}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6" LastChildFill="False">
+                            <TextBlock Text="On now" Style="{StaticResource BoxTitle}" Margin="0" VerticalAlignment="Center" />
+                            <Button x:Name="OffButton" DockPanel.Dock="Right" Content="Turn everything off" Click="OnAllOff" />
+                        </DockPanel>
+                        <TextBlock x:Name="NothingOn" Style="{StaticResource Dim}" Text="Nothing. What you switch on shows here, whatever page it is on." Margin="0,0,0,4" />
+                        <ItemsControl x:Name="Active" Focusable="False" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Box}">
+                    <StackPanel>
+                        <TextBlock Text="Used last" Style="{StaticResource BoxTitle}" />
+                        <TextBlock x:Name="NoRecent" Style="{StaticResource Dim}" Text="Nothing yet. The functions you use show here, so that you find them again." Margin="0,0,0,4" />
+                        <ItemsControl x:Name="Recent" Focusable="False" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Box}">
+                    <StackPanel>
+                        <TextBlock Text="Profiles" Style="{StaticResource BoxTitle}" />
+                        <TextBlock Style="{StaticResource Dim}" Text="A profile keeps what is on now under a name, with its numbers." Margin="0,0,0,8" />
+                        <DockPanel>
+                            <Button x:Name="SaveButton" DockPanel.Dock="Right" Content="Save what is on" Margin="6,0,0,0" Height="28" Click="OnSave" />
+                            <TextBox x:Name="NameBox" Height="28" Style="{StaticResource HintBox}" Tag="Name of a new profile" AutomationProperties.Name="Name of the profile" KeyDown="OnNameKey" />
+                        </DockPanel>
+                        <ItemsControl x:Name="List" Margin="0,8,0,0" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel MinHeight="30" LastChildFill="False">
+                                        <Button Content="{Binding Name}" ToolTip="Put it on: its functions on, all others off" Click="OnApply" Tag="{Binding Name}" MinWidth="120" VerticalAlignment="Center" />
+                                        <Button DockPanel.Dock="Right" Content="Delete" Click="OnDelete" Tag="{Binding Name}" VerticalAlignment="Center" />
+                                        <CheckBox DockPanel.Dock="Right" Content="at start" IsChecked="{Binding IsStart, Mode=OneWay}" Click="OnStart" Tag="{Binding Name}" Margin="0,0,10,0" VerticalAlignment="Center" ToolTip="Put on by itself when the first character loads" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

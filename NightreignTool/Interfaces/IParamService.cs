@@ -1,0 +1,30 @@
+﻿// 
+
+using System;
+using System.Collections.Generic;
+using NightreignTool.Models;
+
+namespace NightreignTool.Interfaces;
+
+public interface IParamService
+{
+    nint GetParamRow(int tableIndex, uint rowId);
+    nint GetParamRowByMatchingBytes(int tableIndex, byte[] bytes, int offset);
+    void Write<T>(nint row, int offset, T value) where T : unmanaged;
+    void PrintAllParamTableNames();
+    public byte[] ReadRow(nint row, int size);
+    public object ReadFieldFromBytes(byte[] data, ParamFieldDef field);
+    void WriteField(nint row, ParamFieldDef field, object value);
+    void SetBit(nint row, int offset, int mask, bool setValue);
+    void WriteRow(nint row, byte[] data);
+    void WriteFieldToAllRows(int tableIndex, int offset, byte[] value, int rowSize);
+    List<byte[]> ReadFieldFromAllRows(int tableIndex, int offset, int size);
+    void RestoreFieldToAllRows(int tableIndex, int offset, List<byte[]>? values, int rowSize);
+    void WriteFieldBitToAllRows(int tableIndex, int offset, List<byte[]> values, int rowSize);
+    void RestoreFieldBitToAllRows(int tableIndex, int offset, List<byte[]>? values, int rowSize);
+    int GetRowSize(int tableIndex);
+    void WriteFieldsToSpecificRows(int tableIndex, IEnumerable<uint> rowIds, int offset, byte[] value,
+        int rowSize);
+    void RestoreFieldsToSpecificRows(int tableIndex, Dictionary<uint, byte[]> rowValues,
+        int offset, int rowSize);
+}

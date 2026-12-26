@@ -1,0 +1,199 @@
+<UserControl x:Class="NightreignTool.Views.Tabs.BodyTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:NightreignTool.Controls">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Shown" />
+        <Style x:Key="HideEmpty" TargetType="TextBlock" BasedOn="{StaticResource Dim}">
+            <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+        </Style>
+        <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
+            <Setter Property="Focusable" Value="False" />
+        </Style>
+
+        <!-- a move that lies on a key: drag it to another place or key, the cross takes it off -->
+        <DataTemplate x:Key="ChipTemplate">
+            <Border x:Name="Body" Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" CornerRadius="3" Margin="0,2,4,2" ToolTip="{Binding Tip}" Cursor="Hand" AllowDrop="True" Tag="Chip">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Command="{Binding DataContext.Take, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Width="18" Height="20" Padding="0" ToolTip="Take it off this key" AutomationProperties.Name="Take it off this key">
+                        <Path Data="M0,0 L7,7 M7,0 L0,7" Stroke="{StaticResource DimBrush}" StrokeThickness="1.2" />
+                    </Button>
+                    <TextBlock x:Name="Words" Text="{Binding Text}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="7,2,2,3" FontSize="12" />
+                </DockPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsThere}" Value="False"><Setter TargetName="Words" Property="Foreground" Value="{StaticResource FaintBrush}" /><Setter TargetName="Words" Property="TextDecorations" Value="Strikethrough" /></DataTrigger>
+                <Trigger SourceName="Body" Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Background" Value="{StaticResource RaisedHoverBrush}" /></Trigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid Margin="12,10,12,8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- who -->
+        <Border Style="{StaticResource Box}">
+            <StackPanel>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="BackButton" controls:Shows.Id="b.back" Content="Turn back" Height="32" Padding="12,0" Margin="6,0,0,0" IsEnabled="{Binding IsChanged}" ToolTip="Your creature goes, and your hero stands in its place" />
+                    <Button DockPanel.Dock="Right" x:Name="BecomeButton" controls:Shows.Id="b.become" Content="Become it" Height="32" Padding="18,0" Margin="6,0,0,0" Style="{StaticResource MainButton}" />
+                    <controls:Picker x:Name="Who" Title="Choose a creature" SelectedId="{Binding SelectedNpc}" />
+                </DockPanel>
+                <DockPanel Margin="0,6,0,0" LastChildFill="True">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ReadyText}" Style="{StaticResource HideEmpty}" Margin="12,0,0,0" VerticalAlignment="Bottom" />
+                    <TextBlock Text="{Binding SelectedText}" Style="{StaticResource Dim}" FontSize="11.5" />
+                </DockPanel>
+                <TextBlock Text="{Binding Note}" Style="{StaticResource HideEmpty}" Foreground="{StaticResource AccentTextBrush}" Margin="0,5,0,0" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+        </Border>
+
+        <TabControl x:Name="Parts" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0,8,0,0">
+        <TabItem Header="Its strength and side">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <StackPanel Margin="0,0,-8,0">
+                    <controls:SeenLegend Margin="0,0,8,8" />
+                    <controls:Columns Least="330" Most="2">
+                        <controls:FunctionBox Tab="Be a creature" Group="Strength">
+                            <controls:FunctionBox.After>
+                                <StackPanel>
+                                    <Border Style="{StaticResource Line}" Visibility="{Binding IsOwnStrength, Converter={StaticResource Shown}}" ToolTip="0: the bare numbers of its table. Each step is the next area of the game's own scaling; 20 is about 7 times the HP and 3.8 times the damage"><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Step of its own strength" VerticalAlignment="Center" Margin="24,0,0,0" /><controls:NumberBox DockPanel.Dock="Right" Value="{Binding Strength}" Minimum="0" Maximum="20" Width="74" VerticalAlignment="Center" AutomationProperties.Name="Its strength" /></DockPanel></Border>
+                                    <TextBlock Text="{Binding StrengthText}" Style="{StaticResource HideEmpty}" FontSize="11.5" Margin="24,4,0,0" />
+                                </StackPanel>
+                            </controls:FunctionBox.After>
+                        </controls:FunctionBox>
+                        <controls:FunctionBox Tab="Be a creature" Group="Side and size">
+                            <controls:FunctionBox.After>
+                                <Border Style="{StaticResource Line}" ToolTip="1 is normal; other sizes are only shown on your screen"><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Size" VerticalAlignment="Center" Margin="24,0,0,0" /><controls:NumberBox DockPanel.Dock="Right" Value="{Binding Size}" Minimum="0.1" Maximum="5" Increment="0.25" FormatString="0.##" Width="74" VerticalAlignment="Center" AutomationProperties.Name="Size" /></DockPanel></Border>
+                            </controls:FunctionBox.After>
+                        </controls:FunctionBox>
+                        <controls:FunctionBox Tab="Be a creature" Group="Be one of them" Title="Other ways to change" />
+                    </controls:Columns>
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
+        <TabItem Header="Its keys and moves" IsSelected="True">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1*" />
+                <ColumnDefinition Width="1*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- which key does what -->
+            <Border Style="{StaticResource Box}" Margin="0,0,8,0">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding HasKeyPages, Converter={StaticResource Shown}}" ToolTip="It has more moves than keys. In the game the keys that change your weapon turn the page">
+                            <Button x:Name="PageBefore" Style="{StaticResource Quiet}" Width="24" Height="24" AutomationProperties.Name="The page before"><Path Data="M5,0 L0,5 L5,10" Stroke="{StaticResource TextBrush}" StrokeThickness="1.4" /></Button>
+                            <TextBlock Text="{Binding KeysPage}" VerticalAlignment="Center" Margin="4,0" />
+                            <Button x:Name="PageNext" Style="{StaticResource Quiet}" Width="24" Height="24" AutomationProperties.Name="The next page"><Path Data="M0,0 L5,5 L0,10" Stroke="{StaticResource TextBrush}" StrokeThickness="1.4" /></Button>
+                        </StackPanel>
+                        <TextBlock Text="{Binding KeysTitle}" Style="{StaticResource BoxTitle}" Margin="0,3,8,0" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" Padding="0,8,0,0" DataContext="{Binding ChosenKey}">
+                        <StackPanel>
+                            <DockPanel>
+                                <controls:KeyCaps Text="{Binding Key}" IsPad="{Binding IsPad}" IsLit="True" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <Button DockPanel.Dock="Right" Content="As dealt" Command="{Binding Reset}" IsEnabled="{Binding IsOwn}" Height="26" Padding="8,0" Margin="6,0,0,0" ToolTip="The tool chooses what lies on this key again" />
+                                <Button DockPanel.Dock="Right" Content="Empty" Command="{Binding Empty}" Height="26" Padding="8,0" Margin="6,0,0,0" ToolTip="This key does nothing" />
+                                <TextBlock Text="{Binding Action}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="What the game's own settings call the chosen key" />
+                            </DockPanel>
+                            <DockPanel Margin="0,6,0,0" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                <TextBlock Text="Swap it with" Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                <Button DockPanel.Dock="Right" x:Name="ForgetButton" Content="All as dealt" Height="26" Padding="8,0" Margin="6,0,0,0" IsEnabled="{Binding HasOwnKeys}" ToolTip="The tool deals all keys of this creature again" />
+                                <Button DockPanel.Dock="Right" x:Name="KeepButton" Content="Keep these" Height="26" Padding="8,0" Margin="6,0,0,0" ToolTip="What lies on the keys now stays there, on every page, whenever you are this kind of creature" />
+                                <Grid>
+                                    <ComboBox x:Name="SwapWith" ItemsSource="{Binding KeyLines}" Height="26" SelectionChanged="OnSwap" AutomationProperties.Name="Swap it with">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate><StackPanel Orientation="Horizontal"><controls:KeyCaps Text="{Binding Key}" IsPad="{Binding IsPad}" Size="10.5" MinWidth="76" /><TextBlock Text="{Binding Action}" Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" Margin="8,0,0,0" /></StackPanel></DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <TextBlock Text="another key" Foreground="{StaticResource FaintBrush}" VerticalAlignment="Center" Margin="8,0,24,1" IsHitTestVisible="False" />
+                                </Grid>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <ListBox x:Name="KeyList" ItemsSource="{Binding KeyLines}" SelectedItem="{Binding ChosenKey}" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingPanel.ScrollUnit="Pixel" PreviewMouseLeftButtonDown="OnChipTaken" PreviewMouseMove="OnChipCarried" DragOver="OnOverKey" DragLeave="OnLeftKey" Drop="OnDropped" AllowDrop="True" AutomationProperties.Name="Keys">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid MinHeight="31" Background="Transparent">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" MinWidth="78" />
+                                        <ColumnDefinition Width="82" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:KeyCaps Text="{Binding Key}" IsPad="{Binding IsPad}" IsLit="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Action}" Style="{StaticResource Sub}" VerticalAlignment="Center" />
+                                    <ItemsControl Grid.Column="2" ItemsSource="{Binding Chips}" ItemTemplate="{StaticResource ChipTemplate}" Focusable="False" VerticalAlignment="Center">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    </ItemsControl>
+                                    <TextBlock Grid.Column="2" Text="{Binding Instead}" Style="{StaticResource HideEmpty}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="3" Text="{Binding State}" FontSize="10.5" Foreground="{StaticResource AccentTextBrush}" VerticalAlignment="Center" Margin="6,0,2,0" ToolTip="You have put this here yourself: it stays on every page" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- everything it can do -->
+            <Border Grid.Column="1" Style="{StaticResource Box}" Margin="0">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBlock DockPanel.Dock="Right" x:Name="MoveCount" Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" ToolTip="Attacks and combos that the creature uses itself" />
+                        <TextBlock Text="Its attacks and combos" Style="{StaticResource BoxTitle}" Margin="0,3,8,0" />
+                    </DockPanel>
+                    <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+                        <StackPanel>
+                            <DockPanel DataContext="{Binding SelectedItem, ElementName=MoveList}" IsEnabled="{Binding CanDo}">
+                                <Button DockPanel.Dock="Right" Content="Do it" Command="{Binding Do}" Height="26" Padding="8,0" Margin="6,0,0,0" ToolTip="Your creature does this move at once, to see what it is" />
+                                <Button DockPanel.Dock="Right" x:Name="AddButton" Command="{Binding Add}" Height="26" Padding="8,0" Margin="6,0,0,0" ToolTip="Puts it on the chosen key: a single move after those that lie there, a combo instead of them">
+                                    <StackPanel Orientation="Horizontal"><TextBlock Text="Put on" VerticalAlignment="Center" Margin="0,0,6,1" /><controls:KeyCaps Size="10.5" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" Text="{Binding ChosenKey.Key}" IsPad="{Binding ChosenKey.IsPad}" VerticalAlignment="Center" /></StackPanel>
+                                </Button>
+                                <TextBox Style="{StaticResource HintBox}" x:Name="CalledBox" Height="26" Tag="Your name for it" Text="{Binding Called, UpdateSourceTrigger=LostFocus}" KeyDown="OnTyped" MaxLength="30" AutomationProperties.Name="Your name for this move" />
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="0,7,0,0" Text="Choose a key on the left, then double-click a line here, or drag it onto the key. +2: two more moves follow; the arrow shows them one by one." />
+                        </StackPanel>
+                    </Border>
+                    <ListBox x:Name="MoveList" ItemsSource="{Binding Listed}" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
+                             VirtualizingPanel.ScrollUnit="Pixel" MouseDoubleClick="OnMoveTwice" KeyDown="OnMoveKey" PreviewMouseLeftButtonDown="OnMoveTaken" PreviewMouseMove="OnMoveCarried" AutomationProperties.Name="Its attacks and combos">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel x:Name="Line" MinHeight="38" Background="Transparent" ToolTip="{Binding Tip}">
+                                    <Button x:Name="Opener" Style="{StaticResource Quiet}" Command="{Binding Turn}" CommandParameter="{Binding}" Width="20" Height="24" Padding="0" Visibility="Hidden" VerticalAlignment="Center" AutomationProperties.Name="Show what belongs to it">
+                                        <Path x:Name="Arrow" Data="M0,0 L4.5,4.5 L0,9" Stroke="{StaticResource DimBrush}" StrokeThickness="1.4" />
+                                    </Button>
+                                    <controls:KeyCaps DockPanel.Dock="Right" Text="{Binding On}" IsPad="{Binding IsPad}" Size="10.5" VerticalAlignment="Center" Margin="6,0,0,0" />
+                                    <StackPanel VerticalAlignment="Center" Margin="2,2,0,3">
+                                        <DockPanel>
+                                            <TextBlock x:Name="More" DockPanel.Dock="Right" Text="{Binding More}" Foreground="{StaticResource AccentTextBrush}" FontWeight="SemiBold" Margin="7,0,0,0" />
+                                            <TextBlock x:Name="Words" Text="{Binding Title}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
+                                        </DockPanel>
+                                        <TextBlock x:Name="How" Text="{Binding What}" Style="{StaticResource Sub}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding CanOpen}" Value="True"><Setter TargetName="Opener" Property="Visibility" Value="Visible" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding IsOpen}" Value="True"><Setter TargetName="Arrow" Property="Data" Value="M0,0 L4.5,4.5 L9,0" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding IsPart}" Value="True"><Setter TargetName="Line" Property="Margin" Value="20,0,0,0" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding What}" Value=""><Setter TargetName="How" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding IsFold}" Value="True"><Setter TargetName="How" Property="Visibility" Value="Collapsed" /><Setter TargetName="Words" Property="Foreground" Value="{StaticResource DimBrush}" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding IsThere}" Value="False"><Setter TargetName="Words" Property="Foreground" Value="{StaticResource FaintBrush}" /></DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </Grid>
+        </TabItem>
+        </TabControl>
+    </Grid>
+</UserControl>

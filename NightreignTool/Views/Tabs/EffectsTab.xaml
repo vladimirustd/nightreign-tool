@@ -1,0 +1,102 @@
+<UserControl x:Class="NightreignTool.Views.Tabs.EffectsTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:NightreignTool.Controls">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Shown" />
+        <Style x:Key="WhenSaid" TargetType="TextBlock" BasedOn="{StaticResource Dim}">
+            <Setter Property="Margin" Value="0,0,0,4" />
+            <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <Grid Margin="10,10,10,6">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="170" />
+            <ColumnDefinition Width="*" MinWidth="220" />
+            <ColumnDefinition Width="320" />
+        </Grid.ColumnDefinitions>
+
+        <ListBox ItemsSource="{Binding Groups}" SelectedValuePath="Name" SelectedValue="{Binding Group}" Margin="0,0,8,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Groups">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Style="{StaticResource Sub}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Name}" />
+                    </DockPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <DockPanel Grid.Column="1" Margin="0,0,8,0">
+            <TextBox DockPanel.Dock="Top" Style="{StaticResource SearchBox}" Tag="Search by name, text or ID" Text="{Binding Find, UpdateSourceTrigger=PropertyChanged, Delay=120}" Margin="0,0,0,6" AutomationProperties.Name="Search effects" />
+            <TextBlock DockPanel.Dock="Bottom" Text="{Binding FoundText}" Foreground="{StaticResource DimBrush}" Margin="0,6,0,0" />
+            <ListBox ItemsSource="{Binding View}" SelectedItem="{Binding Selected}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" MouseDoubleClick="OnDoubleClick" AutomationProperties.Name="Effects">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel MinHeight="36">
+                            <Image Source="{Binding Icon, Mode=OneTime}" Width="32" Height="32" Margin="0,1,9,1" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <TextBlock DockPanel.Dock="Right" Text="kept on" FontSize="10.5" Foreground="{StaticResource OnBrush}" VerticalAlignment="Center" Margin="6,0,2,0" Visibility="{Binding IsKept, Converter={StaticResource Shown}}" />
+                            <TextBlock DockPanel.Dock="Right" Text="new" FontSize="10.5" Foreground="{StaticResource NewBrush}" VerticalAlignment="Center" Margin="6,0,2,0" ToolTip="New in this mod" Visibility="{Binding IsNew, Converter={StaticResource Shown}}" />
+                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
+
+        <Grid Grid.Column="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Border Style="{StaticResource Box}">
+                <StackPanel>
+                    <DockPanel>
+                        <Image Source="{Binding Selected.Icon}" Width="56" Height="56" Margin="0,0,10,0" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality" />
+                        <StackPanel>
+                            <TextBlock Text="{Binding Selected.Name, FallbackValue='Choose an effect'}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Selected.Ids, StringFormat='SpEffect {0}'}" Style="{StaticResource Dim}" FontSize="11" />
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock Text="{Binding Selected.Text}" Style="{StaticResource WhenSaid}" Margin="0,8,0,0" MaxHeight="120" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding ReadyText}" Style="{StaticResource WhenSaid}" Margin="0,8,0,0" />
+                    <UniformGrid Columns="3" Margin="0,8,0,0">
+                        <Button Content="Apply" Command="{Binding ApplyCommand}" c:Shows.Id="f.apply" Height="30" Margin="0,0,3,0" ToolTip="Puts it on you" />
+                        <Button Content="Remove" Command="{Binding RemoveCommand}" c:Shows.Id="f.remove" Height="30" Margin="3,0" />
+                        <Button Command="{Binding KeepCommand}" Height="30" Margin="3,0,0,0" ToolTip="Puts it back by itself whenever it is gone: after its time, a death or a loading screen">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                    <Setter Property="Content" Value="Keep on" />
+                                    <Style.Triggers><DataTrigger Binding="{Binding Selected.IsKept}" Value="True"><Setter Property="Content" Value="Stop keeping" /></DataTrigger></Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </UniformGrid>
+                    <Button x:Name="TeamButton" c:Shows.Id="f.team" Content="Apply to you and your allies" Margin="0,6,0,0" ToolTip="You and the creatures on your side" />
+                    <TextBlock Text="{Binding Note}" Style="{StaticResource WhenSaid}" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Row="1" Style="{StaticResource Box}" Margin="0">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <CheckBox DockPanel.Dock="Right" Content="only named" IsChecked="{Binding OnlyNamed}" />
+                        <TextBlock Text="On you now" FontWeight="Bold" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <ListBox ItemsSource="{Binding Active}" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="Effects on you now">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel MinHeight="30" ToolTip="{Binding Id, StringFormat='SpEffect {0}'}">
+                                    <Image Source="{Binding Icon}" Width="24" Height="24" Margin="0,0,7,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <Button DockPanel.Dock="Right" Content="✕" Padding="6,1" Command="{Binding DataContext.RemoveActiveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" ToolTip="Take it off" AutomationProperties.Name="{Binding Name, StringFormat='Take off {0}'}" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Left}" Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" Margin="6,0,6,0" />
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

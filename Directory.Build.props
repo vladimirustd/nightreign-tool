@@ -1,0 +1,7 @@
+<Project>
+    <!-- NRT_OUT: where compiled and temporary files go, so that this folder holds sources only -->
+    <PropertyGroup Condition="'$(NRT_OUT)' != ''">
+        <BaseIntermediateOutputPath>$(NRT_OUT)/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+        <BaseOutputPath>$(NRT_OUT)/bin/$(MSBuildProjectName)/</BaseOutputPath>
+    </PropertyGroup>
+</Project>

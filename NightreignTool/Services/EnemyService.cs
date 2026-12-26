@@ -1,0 +1,150 @@
+﻿using System;
+using NightreignTool.Enums;
+using NightreignTool.Interfaces;
+using NightreignTool.Memory;
+using NightreignTool.Utilities;
+using static NightreignTool.Memory.Offsets;
+
+namespace NightreignTool.Services;
+
+public class EnemyService(IMemoryService memoryService, HookManager hookManager) : IEnemyService
+{
+    /// <summary>So many acts the snippet plays, then it lets go; there is no room for more in the cave.</summary>
+    public const int MostActs = 11;
+    
+    public void ToggleNoDeath(bool isEnabled) =>
+        memoryService.Write(ChrDbgFlags.Base + ChrDbgFlags.AllNoDeath, isEnabled);
+
+    public void ToggleNoDamage(bool isEnabled) =>
+        memoryService.Write(ChrDbgFlags.Base + ChrDbgFlags.AllNoDamage, isEnabled);
+
+    public void ToggleNoHit(bool isEnabled) =>
+        memoryService.Write(ChrDbgFlags.Base + ChrDbgFlags.AllNoHit, isEnabled);
+
+    public void ToggleNoAttack(bool isEnabled) =>
+        memoryService.Write(ChrDbgFlags.Base + ChrDbgFlags.AllNoAttack, isEnabled);
+
+    public void ToggleNoMove(bool isEnabled) =>
+        memoryService.Write(ChrDbgFlags.Base + ChrDbgFlags.AllNoMove, isEnabled);
+
+    public void ToggleDisableAi(bool isEnabled) =>
+        memoryService.Write(ChrDbgFlags.Base + ChrDbgFlags.AllDisableAi, isEnabled);
+
+    public void ToggleTargetingView(bool isTargetingViewEnabled)
+    {
+        memoryService.Write(TargetView.Base, isTargetingViewEnabled);
+        ToggleTargetViewRevenantFilter(isTargetingViewEnabled);
+    }
+
+    private void ToggleTargetViewRevenantFilter(bool isEnabled)
+    {
+        var code = CodeCaveOffsets.Base + (int)CodeCaveOffsets.TargetView.RevenantFilter;
+        if (isEnabled)
+        {
+            var hook = Hooks.TargetViewRevenantFilter;
+            var codeBytes = AsmLoader.GetAsmBytes(AsmScript.TargetViewRevenantFilter);
+            AsmHelper.WriteRelativeOffsets(codeBytes, new[]
+            {
+                (code + 0x3B, hook + 0x5, 5, 0x3B + 1),
+                (code + 0x40, hook + 0x29E, 5, 0x40 + 1),
+            });
+            memoryService.WriteBytes(code, codeBytes);
+            hookManager.InstallHook(code, hook, new byte[] { 0xBE, 0x00, 0x04, 0x00, 0x00 });
+        }
+        else
+        {
+            hookManager.UninstallHook(code);
+        }
+    }
+
+    public void ToggleReducedTargetingView(bool isTargetingViewEnabled)
+    {
+        var code = CodeCaveOffsets.Base + (int)CodeCaveOffsets.TargetView.BlueTargetView;
+        if (isTargetingViewEnabled)
+        {
+            var maxDist = CodeCaveOffsets.Base + (int)CodeCaveOffsets.TargetView.MaxDist;
+            memoryService.Write(maxDist, 100.0f * 100.0f);
+            var codeBytes = AsmLoader.GetAsmBytes(AsmScript.ReduceTargetView);
+            var bytes = BitConverter.GetBytes(WorldChrMan.Base);
+            var hook = Hooks.BlueTargetView;
+            
+            AsmHelper.WriteImmediateDwords(codeBytes, new[] { (WorldChrMan.PlayerIns, 0x4F + 3) });
+            
+            Array.Copy(bytes, 0, codeBytes, 0x42 + 2, 8);
+            AsmHelper.WriteRelativeOffsets(codeBytes, new[]
+            {
+                (code + 0x92, maxDist,  8, 0x92 + 4),
+                (code + 0xDB, hook + 0x7,   5, 0xDB + 1),
+                (code + 0xE1, hook + 0x141, 5, 0xE1 + 1),
+            });
+            memoryService.WriteBytes(code, codeBytes);
+            hookManager.InstallHook(code, hook, new byte[]
+                { 0x48, 0x8D, 0x55, 0xA0, 0x48, 0x8B, 0xCF });
+        }
+        else
+        {
+            hookManager.UninstallHook(code);
+        }
+    }
+
+    public void SetTargetViewMaxDist(float reducedTargetViewDistance)
+    {
+        var maxDist = CodeCaveOffsets.Base + (int)CodeCaveOffsets.TargetView.MaxDist;
+        memoryService.Write(maxDist, reducedTargetViewDistance * reducedTargetViewDistance);
+    }
+
+
+
+    public void ForceActSequence(int[] actSequence, int npcThinkParamId)
+    {
+        var actsArr = CodeCaveOffsets.Base + CodeCaveOffsets.ActArray;
+        var currentIdx = CodeCaveOffsets.Base + CodeCaveOffsets.CurrentIdx;
+        var shouldRunFlag = CodeCaveOffsets.Base + CodeCaveOffsets.ShouldRun;
+        var code = CodeCaveOffsets.Base + CodeCaveOffsets.ForceActSequence;
+        var hookLoc = Hooks.GetForceActIdx;
+
+        for (int i = 0; i < MostActs; i++)
+        {
+            memoryService.Write(actsArr + 0x4 * i, i < actSequence.Length ? actSequence[i] : 0);
+        }
+
+        memoryService.Write(currentIdx, 0);
+
+        var bytes = AsmLoader.GetAsmBytes(AsmScript.ForceActSequence);
+
+        var originalBytes = OriginalBytesByPatch.GetForceActIdx.GetOriginal();
+        //Copy to usage in script
+        Array.Copy(originalBytes, 0, bytes, 0x42, 7);
+        
+        AsmHelper.WriteRelativeOffsets(bytes, new[]
+        {
+            (code, shouldRunFlag, 7, 0x0 + 2),
+            (code + 0x15, currentIdx, 6, 0x15 + 2),
+            (code + 0x1B, actsArr, 7, 0x1B + 3),
+            (code + 0x28, currentIdx, 6, 0x28 + 2),
+            (code + 0x33, shouldRunFlag, 7, 0x33 + 2),
+            (code + 0x3D, hookLoc + 7, 5, 0x3D + 1),
+            (code + 0x49, hookLoc + 7, 5, 0x49 + 1)
+        });
+
+        memoryService.WriteBytes(code, bytes);
+        memoryService.Write(code + 0x9 + 3, npcThinkParamId);
+
+        memoryService.Write(shouldRunFlag, (byte)1);
+
+        hookManager.InstallHook(code, hookLoc, originalBytes);
+    }
+
+    public void UnhookForceAct()
+    {
+        var codeLoc = CodeCaveOffsets.Base + CodeCaveOffsets.ForceActSequence;
+        hookManager.UninstallHook(codeLoc);
+    }
+    
+
+    public void ToggleDrawNavigationRoute(bool isDrawNavigationRouteEnabled) => 
+        memoryService.Write(DrawPathing.Base, isDrawNavigationRouteEnabled);
+    
+    public void ToggleDeloadAll(bool isEnabled) =>
+        memoryService.Write(ChrDbgFlags.Base + ChrDbgFlags.AllDeload, isEnabled);
+}

@@ -1,0 +1,109 @@
+<UserControl x:Class="NightreignTool.Views.Tabs.MapTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:NightreignTool.Controls">
+    <Grid Margin="12,10,12,8">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MinWidth="300" />
+            <ColumnDefinition Width="330" />
+        </Grid.ColumnDefinitions>
+        <Grid Margin="0,0,8,0">
+            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Background="{StaticResource ShellBrush}">
+                <controls:MapView x:Name="Map" AutomationProperties.Name="Map of the expedition" />
+            </Border>
+            <Border Background="#D00F1930" CornerRadius="3" Padding="7,3" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="7" IsHitTestVisible="False">
+                <TextBlock Text="Wheel: zoom · drag: move · click: choose, replace an enemy · double click: go there" FontSize="11" TextWrapping="Wrap" />
+            </Border>
+            <Border Background="#D00F1930" CornerRadius="3" Padding="7,2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="7">
+                <CheckBox x:Name="Follow" Content="Follow me" />
+            </Border>
+        </Grid>
+
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Border Style="{StaticResource Box}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,6">
+                        <CheckBox x:Name="Live" DockPanel.Dock="Right" Content="this run" IsChecked="True" Checked="OnLive" Unchecked="OnLive" ToolTip="Shows the map of the run you are in; off: look at any of the 520 maps" />
+                        <TextBlock Text="Map" FontWeight="Bold" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <ComboBox x:Name="Lords" SelectionChanged="OnChosen" MaxDropDownHeight="420" AutomationProperties.Name="Nightlord" />
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="96" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox x:Name="Earths" SelectionChanged="OnChosen" Margin="0,0,4,0" AutomationProperties.Name="Shifting earth" />
+                        <ComboBox x:Name="Patterns" Grid.Column="1" SelectionChanged="OnPattern" MaxDropDownHeight="420" AutomationProperties.Name="Map number" />
+                    </Grid>
+                    <TextBlock x:Name="NightsText" TextWrapping="Wrap" Margin="0,8,0,0" LineHeight="19" />
+                    <TextBlock x:Name="ClockText" Style="{StaticResource Dim}" Margin="0,4,0,0" />
+                </StackPanel>
+            </Border>
+            <Border x:Name="SwapBox" Grid.Row="1" Style="{StaticResource Box}" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="SwapTitle" FontWeight="Bold" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SwapState" Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,3,0,6" />
+                    <controls:Picker x:Name="SwapWith" Title="Who comes instead" />
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="SwapButton" Content="Replace" Click="OnSwap" Margin="0,0,3,0" ToolTip="Only this one makes room. Everybody in the run sees the new one, and when he falls the run goes on as if the old one had been beaten" />
+                        <Button x:Name="BackButton" Grid.Column="1" Content="Put back" Click="OnBack" Margin="3,0,0,0" ToolTip="The old one comes back, and the order is void" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+            <TabControl Grid.Row="2" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Background="Transparent" Padding="8">
+                <TabItem Header="Places">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <Button x:Name="GoButton" DockPanel.Dock="Right" Content="Go there" Click="OnGo" IsEnabled="False" Margin="6,0,0,0" ToolTip="Moves you to the chosen place" />
+                        <ComboBox x:Name="Kinds" SelectionChanged="OnKind" AutomationProperties.Name="Kind of place" />
+                    </DockPanel>
+                    <ListBox x:Name="List" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnPicked" MouseDoubleClick="OnDouble"
+                             VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Places">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel MinHeight="30">
+                                    <Image Source="{Binding Picture}" Width="26" Height="26" Margin="0,0,7,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Below}" Style="{StaticResource Sub}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+                </TabItem>
+                <TabItem x:Name="PeopleTab" Header="Enemies">
+                    <DockPanel>
+                        <TextBlock x:Name="PeopleNote" DockPanel.Dock="Top" Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <ListBox x:Name="People" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnPerson"
+                                 VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Enemies">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel MinHeight="30" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Below}" Style="{StaticResource Sub}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Ring and travel">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="RingFunctions" Margin="4,0,2,0" />
+                    </ScrollViewer>
+                </TabItem>
+            </TabControl>
+        </Grid>
+    </Grid>
+</UserControl>

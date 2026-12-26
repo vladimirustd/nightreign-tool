@@ -1,0 +1,81 @@
+﻿// 
+
+using System.IO;
+
+namespace NightreignTool.GameIds;
+
+public static class Emevd
+{
+    public class EmevdCommand(int groupId, int commandId, params object[] args)
+    {
+        public int GroupId { get; } = groupId;
+        public int CommandId { get; } = commandId;
+        public byte[] ParamData { get; } = Pack(args);
+
+        private static byte[] Pack(object[] args)
+        {
+            if (args.Length == 0) return [];
+
+            using var ms = new MemoryStream();
+            using var bw = new BinaryWriter(ms);
+            int offset = 0;
+
+            foreach (var arg in args)
+            {
+                int alignment = arg is sbyte or byte ? 1 : arg is short or ushort ? 2 : 4;
+                int padding = (alignment - (offset % alignment)) % alignment;
+                offset += padding + alignment;
+
+                for (int i = 0; i < padding; i++) bw.Write((byte)0);
+
+                switch (arg)
+                {
+                    case sbyte v: bw.Write(v); break;
+                    case byte v: bw.Write(v); break;
+                    case short v: bw.Write(v); break;
+                    case ushort v: bw.Write(v); break;
+                    case int v: bw.Write(v); break;
+                    case uint v: bw.Write(v); break;
+                    case float v: bw.Write(v); break;
+                }
+            }
+
+            return ms.ToArray();
+        }
+    }
+
+    public static class EmevdCommands
+    {
+        public static readonly EmevdCommand Rest = new(2004, 47);
+        public static readonly EmevdCommand ReloadArea = new(2003, 70, (byte)1);
+
+        public static EmevdCommand SetWeather(sbyte type) => new(
+            2003,
+            68,
+            type,
+            (float)-1, (byte)1
+        );
+
+        public static EmevdCommand ForceAnimationPlayback(uint entityId, int animationId) => new(
+            2003,
+            18,
+            entityId,
+            animationId,
+            (byte)0, // shouldLoop
+            (byte)0, // shouldWaitForCompletion
+            (byte)0 // ignoreWaitForTransition
+        );
+
+        public static EmevdCommand ResetCharacterPosition(uint entityId) => new(2004, 81, entityId);
+        
+        public static EmevdCommand AwardItemsIncludingClients(int itemId) => new(2003, 36, itemId);
+
+        public static EmevdCommand WarpPlayerWithPlayerNo(byte areaId, byte blockId, byte regionId, byte indexId,
+            uint initialAreaBaseEntityId) => new(2003, 93, areaId, blockId, regionId, indexId, initialAreaBaseEntityId);
+        
+        public static EmevdCommand WarpPlayerToScenarioBattle(byte areaId, byte blockId, byte regionId, byte indexId, uint entityId,
+            int unknown) => new(2003, 113, areaId, blockId, regionId, indexId, entityId, unknown);
+        public static EmevdCommand SetCharacterGravity(uint entityId, bool enabled) => new(2004, 10, entityId, enabled);
+
+    }
+}

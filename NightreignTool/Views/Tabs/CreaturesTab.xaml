@@ -1,0 +1,109 @@
+<UserControl x:Class="NightreignTool.Views.Tabs.CreaturesTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:NightreignTool.Controls"
+             xmlns:core="clr-namespace:NightreignTool.Core">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Shown" />
+        <Style x:Key="HideEmpty" TargetType="TextBlock" BasedOn="{StaticResource Dim}">
+            <Setter Property="Margin" Value="0,0,0,4" />
+            <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <Grid Margin="12,10,12,8">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1.05*" MinWidth="230" />
+            <ColumnDefinition Width="1*" MinWidth="350" MaxWidth="520" />
+        </Grid.ColumnDefinitions>
+
+        <!-- who -->
+        <DockPanel Margin="0,0,8,0">
+            <TextBox DockPanel.Dock="Top" Style="{StaticResource SearchBox}" Tag="Search creatures" Text="{Binding Find, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search creatures" />
+            <ComboBox DockPanel.Dock="Top" Margin="0,6" ItemsSource="{Binding Groups}" SelectedValuePath="Name" DisplayMemberPath="Name" SelectedValue="{Binding Group}" AutomationProperties.Name="Kind of creature" />
+            <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                <CheckBox DockPanel.Dock="Right" Content="New in this mod" IsChecked="{Binding OnlyNew}" Visibility="{Binding HasNew, Converter={StaticResource Shown}}" />
+                <TextBlock Text="{Binding FoundText}" Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" />
+            </DockPanel>
+            <ListBox x:Name="List" ItemsSource="{Binding View}" SelectedItem="{Binding Selected}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" MouseDoubleClick="OnDoubleClick" KeyDown="OnListKey" AutomationProperties.Name="Creatures">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Height="36">
+                            <TextBlock DockPanel.Dock="Right" Text="new" FontSize="10.5" Foreground="{StaticResource NewBrush}" VerticalAlignment="Center" Margin="6,0,2,0" ToolTip="New in this mod" Visibility="{Binding New, Converter={StaticResource Shown}}" />
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Hp, StringFormat='{}{0} HP'}" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                                <TextBlock Text="{Binding GroupAndLook}" Style="{StaticResource Sub}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
+
+        <!-- how it comes, and what else comes -->
+        <TabControl Grid.Column="1" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="12,10">
+            <TabItem Header="This creature">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <TextBlock Text="{Binding Note}" Style="{StaticResource HideEmpty}" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock Text="{Binding ReadyText}" Style="{StaticResource HideEmpty}" />
+                    <Button Content="Spawn" c:Shows.Id="c.spawn" Style="{StaticResource MainButton}" Command="{Binding SpawnCommand}" Height="32" />
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Content="Replace target" c:Shows.Id="c.target" Command="{Binding ReplaceTargetCommand}" Margin="0,0,3,0" ToolTip="The one you lock on to makes room for the chosen creature. When that falls, the run goes on as if the old one had fallen" />
+                        <Button Grid.Column="1" Content="Replace nearby" c:Shows.Id="c.near" Command="{Binding ReplaceNearCommand}" Margin="3,0,0,0" ToolTip="The same for every enemy near you, bosses left out" />
+                    </Grid>
+                    <DockPanel Margin="0,6,0,0">
+                        <Button DockPanel.Dock="Right" Content="Take all away" c:Shows.Id="c.clear" Command="{Binding ClearCommand}" ToolTip="Your creatures go; replaced enemies stand in their old place again" />
+                        <TextBlock Text="{Binding AliveText}" Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" />
+                    </DockPanel>
+                </StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <StackPanel Margin="0,0,6,0">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Command="{Binding StarCommand}" ToolTip="Keep under Starred" AutomationProperties.Name="Keep under Starred" Width="26" Height="26" VerticalAlignment="Top" Background="Transparent" BorderThickness="0">
+                                <Path Width="14" Height="14" Stretch="Uniform" StrokeThickness="1.2" Data="M12,1.8 L15.1,8.4 L22.3,9.3 L17,14.3 L18.4,21.4 L12,17.9 L5.6,21.4 L7,14.3 L1.7,9.3 L8.9,8.4 Z">
+                                    <Path.Style>
+                                        <Style TargetType="Path">
+                                            <Setter Property="Stroke" Value="{StaticResource DimBrush}" />
+                                            <Style.Triggers><DataTrigger Binding="{Binding IsStarred}" Value="True"><Setter Property="Fill" Value="{StaticResource NewBrush}" /><Setter Property="Stroke" Value="{StaticResource NewBrush}" /></DataTrigger></Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                            </Button>
+                            <TextBlock Text="{Binding Selected.Name}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        </DockPanel>
+                        <TextBlock Text="{Binding SelectedText}" Style="{StaticResource Dim}" FontSize="11.5" />
+                        <DockPanel Visibility="{Binding IsDriving, Converter={StaticResource Shown}}" Margin="0,8,0,0">
+                            <Button x:Name="KeysButton" DockPanel.Dock="Right" Content="Its keys and moves" Padding="10,3" Command="{x:Static core:AppCommands.ShowTab}" />
+                            <TextBlock Text="{Binding BodyText}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </DockPanel>
+                        <StackPanel Margin="0,10,0,0">
+                                    <Border Style="{StaticResource Line}" ToolTip="Drawn from everybody the list on the left shows now"><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Another One Each Time" VerticalAlignment="Center" Margin="4,0,0,0" /><CheckBox Style="{StaticResource Switch}" DockPanel.Dock="Right" IsChecked="{Binding IsRandom}" AutomationProperties.Name="Another One Each Time" /></DockPanel></Border>
+                                    <Border Style="{StaticResource Line}"><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Whose side" VerticalAlignment="Center" Margin="4,0,0,0" /><ComboBox DockPanel.Dock="Right" ItemsSource="{Binding SideNames}" SelectedIndex="{Binding SideIndex}" Width="180" Height="24" VerticalAlignment="Center" AutomationProperties.Name="Whose side" /></DockPanel></Border>
+                                    <Border Style="{StaticResource Line}"><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Where" VerticalAlignment="Center" Margin="4,0,0,0" /><ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Places}" SelectedIndex="{Binding Place}" Width="180" Height="24" VerticalAlignment="Center" AutomationProperties.Name="Where" /></DockPanel></Border>
+                                    <Border Style="{StaticResource Line}"><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="How many" VerticalAlignment="Center" Margin="4,0,0,0" /><c:NumberBox DockPanel.Dock="Right" Value="{Binding CountWanted}" Minimum="1" Maximum="20" Width="74" VerticalAlignment="Center" AutomationProperties.Name="How many" /></DockPanel></Border>
+                                    <Border Style="{StaticResource Line}" ToolTip="1 is normal; other sizes are only shown on your screen"><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Size" VerticalAlignment="Center" Margin="4,0,0,0" /><c:NumberBox DockPanel.Dock="Right" Value="{Binding Size}" Minimum="0.1" Maximum="5" Increment="0.25" FormatString="0.##" Width="74" VerticalAlignment="Center" AutomationProperties.Name="Size" /></DockPanel></Border>
+                                    <Border Style="{StaticResource Line}" ToolTip="0: the bare numbers of its table. Each step is the next area of the game's own scaling; 20 is about 7 times the HP and 3.8 times the damage"><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Strength" VerticalAlignment="Center" Margin="4,0,0,0" /><c:NumberBox DockPanel.Dock="Right" Value="{Binding Strength}" Minimum="0" Maximum="20" Width="74" VerticalAlignment="Center" AutomationProperties.Name="Strength" /></DockPanel></Border>
+                                    <Border Style="{StaticResource Line}" ToolTip="Metres between you and them; big ones stand further away by themselves"><DockPanel MinHeight="28" LastChildFill="False"><TextBlock Text="Distance" VerticalAlignment="Center" Margin="4,0,0,0" /><c:NumberBox DockPanel.Dock="Right" Value="{Binding Distance}" Minimum="2" Maximum="25" Width="74" VerticalAlignment="Center" AutomationProperties.Name="Distance" /></DockPanel></Border>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="4,8,0,0" Text="Alone you can have 40 at once, with others in the run 6: everybody sees and fights the same ones. They come where there is firm ground near you. The dead go after a while, and so do those you leave far behind (110 m with others, 150 m alone)." />
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+            </TabItem>
+            <TabItem Header="Companions, waves, surprises">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <StackPanel Margin="0,0,-2,0">
+                        <c:SeenLegend Margin="0,0,0,8" />
+                        <StackPanel x:Name="Boxes" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</UserControl>

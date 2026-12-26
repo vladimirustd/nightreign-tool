@@ -1,0 +1,881 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Input;
+using NightreignTool.Core;
+using NightreignTool.Enums;
+using NightreignTool.GameIds;
+using NightreignTool.Interfaces;
+using NightreignTool.Models;
+using NightreignTool.Utilities;
+using NightreignTool.Views.Windows;
+
+namespace NightreignTool.ViewModels
+{
+    public class UtilityViewModel : BaseViewModel
+    {
+        private const float DefaultNoclipMultiplier = 1f;
+
+        private float _desiredGameSpeed = -1f;
+        private const float DefaultGameSpeed = 1f;
+        private const float Epsilon = 0.0001f;
+
+
+        private readonly IUtilityService _utilityService;
+        private readonly IEzStateService _ezStateService;
+        private readonly IPlayerService _playerService;
+        private readonly HotkeyManager _hotkeyManager;
+        private readonly PlayerViewModel _playerViewModel;
+        private readonly IDlcService _dlcService;
+        private readonly IMultiplayerGuardService _multiplayerGuardService, _runGuard;
+        private readonly IEventService _eventService;
+
+        public bool AreTogglesEnabled =>
+            true;
+
+        public UtilityViewModel(IUtilityService utilityService, IStateService stateService,
+            IEzStateService ezStateService, IPlayerService playerService, HotkeyManager hotkeyManager,
+            PlayerViewModel playerViewModel, IDlcService dlcService,
+            IMultiplayerGuardService multiplayerGuardService, IMultiplayerGuardService runGuard, IEventService eventService)
+        {
+            _utilityService = utilityService;
+            _ezStateService = ezStateService;
+            _playerService = playerService;
+            _hotkeyManager = hotkeyManager;
+            _playerViewModel = playerViewModel;
+            _dlcService = dlcService;
+            _multiplayerGuardService = multiplayerGuardService;
+            _runGuard = runGuard;
+            _eventService = eventService;
+
+            stateService.Subscribe(State.AppStart, OnAppStart);
+            stateService.Subscribe(State.Loaded, OnGameLoaded);
+            stateService.Subscribe(State.NotLoaded, OnGameNotLoaded);
+            stateService.Subscribe(State.FirstLoaded, OnGameFirstLoaded);
+            stateService.Subscribe(State.FadedIn, OnFadedIn);
+            stateService.Subscribe(State.CheatsAllowed, OnCheatsAllowed);
+            stateService.Subscribe(State.CheatsChecking, UpdateOptionsAvailability);
+            stateService.Subscribe(State.CheatsBlocked, OnCheatsBlocked);
+            stateService.Subscribe(State.Detached, ForgetWhatIsOwed);
+
+
+            OpenUpgradeCommand = new DelegateCommand(() => SafeExecute(OpenUpgrade));
+            OpenSellCommand = new DelegateCommand(() => SafeExecute(OpenSell));
+            OpenGarbShopCommand = new DelegateCommand(() => SafeExecute(OpenGarbShop));
+            OpenSparringEquipmentMenuCommand = new DelegateCommand(() => SafeExecute(OpenSparringEquipmentMenu));
+            OpenSparringSettingsMenuCommand = new DelegateCommand(() => SafeExecute(OpenSparringSettingsMenu));
+            OpenCommenceExpeditionMenuCommand = new DelegateCommand(() => SafeExecute(OpenCommenceExpeditionMenu));
+            IncreaseFlasksCommand = new DelegateCommand(() => SafeExecute(IncreaseFlasks));
+
+            OpenCatalogShopCommand = new DelegateCommand(() => SafeExecute(OpenCatalogShop));
+            OpenJarShopCommand = new DelegateCommand(() => SafeExecute(OpenJarShop));
+            OpenRelicMenuCommand = new DelegateCommand(() => SafeExecute(OpenRelicMenu));
+            ConjureShiftingEarthCommand =
+                new DelegateCommand<string>(selection => SafeExecute(() => ConjureShiftingEarth(selection)));
+            PassTimeCommand = new DelegateCommand(() => SafeExecute(PassTime));
+            OpenLegendaryEnhanceShopCommand = new DelegateCommand(() => SafeExecute(OpenLegendaryEnhanceShop));
+            OpenReplicateArmamentMenuCommand = new DelegateCommand(() => SafeExecute(OpenReplicateArmamentMenu));
+
+
+            MoveCamToPlayerCommand = new DelegateCommand(() => SafeExecute(_utilityService.MoveCamToPlayer));
+            MovePlayerToCamCommand = new DelegateCommand(() => SafeExecute(_utilityService.MovePlayerToCam));
+            QuitoutCommand = new DelegateCommand(() => SafeExecute(() => _utilityService.Quitout()));
+            EndExpeditionCommand = new DelegateCommand(() => SafeExecute(EndExpedition));
+
+
+            RegisterHotkeys();
+            ApplyPrefs();
+        }
+
+        #region Commands
+
+        public ICommand OpenUpgradeCommand { get; set; }
+        public ICommand OpenSellCommand { get; set; }
+        public ICommand OpenGarbShopCommand { get; }
+        public ICommand OpenSparringEquipmentMenuCommand { get; }
+        public ICommand OpenSparringSettingsMenuCommand { get; }
+        public ICommand OpenCommenceExpeditionMenuCommand { get; }
+        public ICommand IncreaseFlasksCommand { get; }
+        public ICommand MoveCamToPlayerCommand { get; }
+        public ICommand MovePlayerToCamCommand { get; }
+        public ICommand QuitoutCommand { get; set; }
+        public ICommand EndExpeditionCommand { get; set; }
+        public ICommand OpenCatalogShopCommand { get; }
+        public ICommand OpenJarShopCommand { get; }
+        public ICommand OpenRelicMenuCommand { get; }
+        public ICommand ConjureShiftingEarthCommand { get; }
+        public ICommand PassTimeCommand { get; }
+        public ICommand OpenLegendaryEnhanceShopCommand { get; }
+        public ICommand OpenReplicateArmamentMenuCommand { get; }
+
+        #endregion
+
+        #region Properties
+
+        private bool _areOptionsEnabled;
+
+        public bool AreOptionsEnabled
+        {
+            get => _areOptionsEnabled;
+            set => SetProperty(ref _areOptionsEnabled, value);
+        }
+
+        private bool _isDlcAvailable;
+
+        public bool IsDlcAvailable
+        {
+            get => _isDlcAvailable;
+            set => SetProperty(ref _isDlcAvailable, value);
+        }
+
+        private bool _isNoClipEnabled;
+
+        public bool IsNoClipEnabled
+        {
+            get => _isNoClipEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isNoClipEnabled, value, _multiplayerGuardService))
+                    return;
+                if (_isNoClipEnabled)
+                {
+                    _playerViewModel.KeepAlive(true);
+                    if (!AreToggleWritesReady)
+                        return;
+                    _utilityService.WriteNoClipSpeed(NoClipSpeed);
+                    _utilityService.ToggleNoClip(true, IsNoClipKeyboardDisableEnabled);
+                }
+                else
+                {
+                    if (AreToggleWritesReady)
+                        _utilityService.ToggleNoClip(false, IsNoClipKeyboardDisableEnabled);
+                    _playerViewModel.KeepAlive(false);
+                }
+            }
+        }
+
+        private float _noClipSpeedMultiplier = DefaultNoclipMultiplier;
+
+        public float NoClipSpeed
+        {
+            get => _noClipSpeedMultiplier;
+            set
+            {
+                if (SetProperty(ref _noClipSpeedMultiplier, value))
+                {
+                    if (!AreToggleWritesReady || !_multiplayerGuardService.CanEnableCheats || !IsNoClipEnabled)
+                        return;
+                    _utilityService.WriteNoClipSpeed(_noClipSpeedMultiplier);
+                }
+            }
+        }
+
+        private bool _isNoClipKeyboardDisableEnabled;
+
+        public bool IsNoClipKeyboardDisableEnabled
+        {
+            get => _isNoClipKeyboardDisableEnabled;
+            set
+            {
+                if (!SetProperty(ref _isNoClipKeyboardDisableEnabled, value)) return;
+                if (AreToggleWritesReady && _multiplayerGuardService.CanEnableCheats && IsNoClipEnabled)
+                {
+                    _utilityService.ToggleNoclipKeyboardHook(_isNoClipKeyboardDisableEnabled);
+                }
+
+                SettingsManager.Default.IsNoClipKeyboardDisabled = _isNoClipKeyboardDisableEnabled;
+                SettingsManager.Default.Save();
+            }
+        }
+
+
+        private float _gameSpeed = DefaultGameSpeed;
+
+        public float GameSpeed
+        {
+            get => _gameSpeed;
+            set
+            {
+                if (IsApproximately(value, _gameSpeed))
+                    return;
+                if (!AreToggleWritesReady && !IsApproximately(value, DefaultGameSpeed)) // back to normal works at any time
+                    return;
+                if (!IsApproximately(value, DefaultGameSpeed) && !_runGuard.TryToEnableCheats())
+                {
+                    System.Windows.Application.Current.Dispatcher.BeginInvoke(() => OnPropertyChanged(nameof(GameSpeed)));
+                    return;
+                }
+
+                if (SetProperty(ref _gameSpeed, value))
+                {
+                    _utilityService.SetSpeed(value);
+                    if (IsRememberSpeedEnabled && !IsApproximately(value, DefaultGameSpeed))
+                        SettingsManager.Default.GameSpeed = value;
+                }
+            }
+        }
+
+        private int _fps;
+
+        public int Fps
+        {
+            get => _fps;
+            set
+            {
+                if (SetProperty(ref _fps, value))
+                {
+                    _utilityService.SetFps(_fps);
+                }
+            }
+        }
+
+        private bool _isRememberSpeedEnabled;
+
+        public bool IsRememberSpeedEnabled
+        {
+            get => _isRememberSpeedEnabled;
+            set
+            {
+                if (!SetProperty(ref _isRememberSpeedEnabled, value)) return;
+
+                SettingsManager.Default.RememberGameSpeed = value;
+                if (!value)
+                    SettingsManager.Default.GameSpeed = DefaultGameSpeed;
+                else if (!IsApproximately(GameSpeed, DefaultGameSpeed))
+                    SettingsManager.Default.GameSpeed = GameSpeed;
+            }
+        }
+
+        private bool _isFreeCamEnabled;
+
+        public bool IsFreeCamEnabled
+        {
+            get => _isFreeCamEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isFreeCamEnabled, value, _multiplayerGuardService))
+                    return;
+                if (!AreToggleWritesReady)
+                    return;
+                if (_isFreeCamEnabled)
+                {
+                    IsNoClipEnabled = false;
+                }
+                else
+                {
+                    _isPlayerMovementEnabled = false;
+                    OnPropertyChanged(nameof(IsPlayerMovementEnabled));
+                }
+
+                _utilityService.ToggleFreeCam(_isFreeCamEnabled);
+            }
+        }
+
+        private bool _isPlayerMovementEnabled;
+
+        public bool IsPlayerMovementEnabled
+        {
+            get => _isPlayerMovementEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isPlayerMovementEnabled, value, _multiplayerGuardService))
+                    return;
+                if (!AreToggleWritesReady)
+                    return;
+                if (!IsFreeCamEnabled) return;
+                _utilityService.TogglePlayerMovementForFreeCam(_isPlayerMovementEnabled);
+            }
+        }
+
+        private bool _isRainToggleEnabled;
+
+        public bool IsRainToggleEnabled
+        {
+            get => _isRainToggleEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isRainToggleEnabled, value, _runGuard))
+                    return;
+                if (!AreToggleWritesReady)
+                    return;
+                _utilityService.ToggleRain(_isRainToggleEnabled);
+            }
+        }
+
+        private bool _isFreezeWorldEnabled;
+
+        public bool IsFreezeWorldEnabled
+        {
+            get => _isFreezeWorldEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isFreezeWorldEnabled, value, _runGuard))
+                    return;
+                if (!AreToggleWritesReady)
+                    return;
+                _utilityService.ToggleFreezeWorld(_isFreezeWorldEnabled);
+            }
+        }
+
+        private bool _isDrawHitboxEnabled;
+
+        public bool IsDrawHitboxEnabled
+        {
+            get => _isDrawHitboxEnabled;
+            set
+            {
+                if (!SetProperty(ref _isDrawHitboxEnabled, value)) return;
+                _utilityService.ToggleDrawHitbox(_isDrawHitboxEnabled);
+            }
+        }
+
+        private bool _isDrawLowHitEnabled;
+
+        public bool IsDrawLowHitEnabled
+        {
+            get => _isDrawLowHitEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isDrawLowHitEnabled, value, _multiplayerGuardService))
+                    return;
+                if (!AreToggleWritesReady)
+                    return;
+                RefreshHitDrawState();
+                _utilityService.ToggleDrawLowHit(_isDrawLowHitEnabled);
+            }
+        }
+
+        private bool _isDrawHighHitEnabled;
+
+        public bool IsDrawHighHitEnabled
+        {
+            get => _isDrawHighHitEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isDrawHighHitEnabled, value, _multiplayerGuardService))
+                    return;
+                if (!AreToggleWritesReady)
+                    return;
+                RefreshHitDrawState();
+                _utilityService.ToggleDrawHighHit(_isDrawHighHitEnabled);
+            }
+        }
+
+        private int _colDrawMode = 1;
+
+        public int ColDrawMode
+        {
+            get => _colDrawMode;
+            set
+            {
+                if (!SetProperty(ref _colDrawMode, value))
+                    return;
+                if (!AreToggleWritesReady || !_multiplayerGuardService.CanEnableCheats)
+                    return;
+                if (!IsDrawHighHitEnabled && !IsDrawLowHitEnabled) return;
+                _utilityService.SetColDrawMode(_colDrawMode);
+            }
+        }
+
+        private bool _isDrawRagdollEnabled;
+
+        public bool IsDrawRagdollsEnabled
+        {
+            get => _isDrawRagdollEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isDrawRagdollEnabled, value, _multiplayerGuardService))
+                    return;
+                if (!AreToggleWritesReady)
+                    return;
+                _utilityService.ToggleDrawRagdolls(_isDrawRagdollEnabled);
+            }
+        }
+
+        private bool _isDrawPoiseBarsEnabled;
+
+        public bool IsDrawPoiseBarsEnabled
+        {
+            get => _isDrawPoiseBarsEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isDrawPoiseBarsEnabled, value, _multiplayerGuardService))
+                    return;
+                if (!AreToggleWritesReady)
+                    return;
+
+                if (_isDrawPoiseBarsEnabled)
+                {
+                    _utilityService.PatchDebugFont();
+                }
+
+                _utilityService.ToggleDrawPoiseBars(_isDrawPoiseBarsEnabled);
+            }
+        }
+
+        private bool _isDrawPlayerSoundEnabled;
+
+        public bool IsDrawPlayerSoundEnabled
+        {
+            get => _isDrawPlayerSoundEnabled;
+            set
+            {
+                if (!SetProperty(ref _isDrawPlayerSoundEnabled, value)) return;
+                if (_isDrawPlayerSoundEnabled)
+                {
+                    _utilityService.PatchDebugFont();
+                }
+
+                _utilityService.TogglePlayerSound(_isDrawPlayerSoundEnabled);
+            }
+        }
+
+
+        private bool _isHideCharactersEnabled;
+
+        public bool IsHideCharactersEnabled
+        {
+            get => _isHideCharactersEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isHideCharactersEnabled, value, _multiplayerGuardService))
+                    return;
+                if (!AreToggleWritesReady)
+                    return;
+                _utilityService.ToggleHideChr(_isHideCharactersEnabled);
+            }
+        }
+
+        private bool _isHideMapEnabled;
+
+        public bool IsHideMapEnabled
+        {
+            get => _isHideMapEnabled;
+            set
+            {
+                if (!TrySetGuardedProperty(ref _isHideMapEnabled, value, _multiplayerGuardService))
+                    return;
+                if (!AreToggleWritesReady)
+                    return;
+                RefreshHitDrawState();
+                _utilityService.ToggleHideMap(_isHideMapEnabled);
+            }
+        }
+
+        private const float FastGameSpeed = 7f;
+
+        private void Toggle7xSpeed() =>
+            GameSpeed = IsApproximately(GameSpeed, FastGameSpeed) ? DefaultGameSpeed : FastGameSpeed;
+
+        #endregion
+
+        #region Public Methods
+
+        public bool AreFpsOptionsEnabled => _isGameLoaded;
+
+        #endregion
+
+        #region Private Methods
+
+        private bool _isGameLoaded;
+
+        private bool _isFadedIn;
+
+        protected override bool AreToggleWritesReady => _isGameLoaded && _isFadedIn || IsLeaving;
+
+        public bool IsTabEnabled => true;
+
+        private void OnAppStart()
+        {
+            IsNoClipKeyboardDisableEnabled = SettingsManager.Default.IsNoClipKeyboardDisabled;
+        }
+
+        private void OnGameLoaded()
+        {
+            _isGameLoaded = true;
+            _isFadedIn = false;
+            SetProperty(ref _gameSpeed, _utilityService.GetSpeed(), nameof(GameSpeed));
+            SetProperty(ref _fps, _utilityService.GetFps(), nameof(Fps));
+            UpdateOptionsAvailability();
+            OnPropertyChanged(nameof(AreFpsOptionsEnabled));
+            _ezStateService.RequestNewNpcTalk();
+        }
+
+
+        private void SafeExecuteFps(Action action)
+        {
+            if (_isGameLoaded)
+                action();
+        }
+
+        private void UpdateOptionsAvailability()
+        {
+            AreOptionsEnabled = AreToggleWritesReady;
+            OnPropertyChanged(nameof(IsTabEnabled));
+        }
+
+
+        private void OnCheatsAllowed()
+        {
+            UpdateOptionsAvailability();
+        }
+
+        private void ApplyEnabledOptions()
+        {
+            if (IsNoClipEnabled)
+            {
+                _utilityService.WriteNoClipSpeed(NoClipSpeed);
+                _utilityService.ToggleNoClip(true, IsNoClipKeyboardDisableEnabled);
+            }
+
+            if (IsFreeCamEnabled)
+            {
+                IsNoClipEnabled = false;
+                _utilityService.ToggleFreeCam(true);
+                if (IsPlayerMovementEnabled)
+                    _utilityService.TogglePlayerMovementForFreeCam(true);
+            }
+
+            if (IsRainToggleEnabled)
+                _utilityService.ToggleRain(true);
+            if (IsFreezeWorldEnabled)
+                _utilityService.ToggleFreezeWorld(true);
+            if (IsDrawHitboxEnabled)
+                _utilityService.ToggleDrawHitbox(true);
+            if (IsDrawLowHitEnabled || IsDrawHighHitEnabled || IsHideMapEnabled)
+                RefreshHitDrawState();
+            if (IsDrawLowHitEnabled)
+                _utilityService.ToggleDrawLowHit(true);
+            if (IsDrawHighHitEnabled)
+                _utilityService.ToggleDrawHighHit(true);
+            if (IsDrawRagdollsEnabled)
+                _utilityService.ToggleDrawRagdolls(true);
+            if (IsDrawPoiseBarsEnabled)
+            {
+                _utilityService.PatchDebugFont(); // another game may run by now
+                _utilityService.ToggleDrawPoiseBars(true);
+            }
+            if (IsDrawPlayerSoundEnabled)
+                _utilityService.TogglePlayerSound(true);
+            if (IsHideCharactersEnabled)
+                _utilityService.ToggleHideChr(true);
+            if (IsHideMapEnabled)
+                _utilityService.ToggleHideMap(true);
+        }
+
+
+        private void OnCheatsBlocked()
+        {
+            if (!_runGuard.CanEnableCheats) StopRunFunctions();
+            if (_multiplayerGuardService.CanEnableCheats) return;
+            UpdateOptionsAvailability();
+            if (!AreToggleWritesReady)
+                return;
+            IsNoClipEnabled = false;
+            IsPlayerMovementEnabled = false;
+            IsFreeCamEnabled = false;
+            IsRainToggleEnabled = false;
+            IsFreezeWorldEnabled = false;
+            IsDrawHitboxEnabled = false;
+            IsDrawLowHitEnabled = false;
+            IsDrawHighHitEnabled = false;
+            IsDrawRagdollsEnabled = false;
+            IsDrawPoiseBarsEnabled = false;
+            IsDrawPlayerSoundEnabled = false;
+            IsHideCharactersEnabled = false;
+            IsHideMapEnabled = false;
+            _utilityService.SetSpeed(DefaultGameSpeed);
+            SetProperty(ref _gameSpeed, DefaultGameSpeed, nameof(GameSpeed));
+        }
+
+        /// <summary>Other players joined: what they would feel goes back to normal.</summary>
+        private void StopRunFunctions()
+        {
+            if (!AreToggleWritesReady) return;
+            IsFreezeWorldEnabled = false;
+            IsRainToggleEnabled = false;
+            if (!IsApproximately(_gameSpeed, DefaultGameSpeed)) GameSpeed = DefaultGameSpeed;
+        }
+
+        private void OnGameNotLoaded()
+        {
+            IsFreeCamEnabled = false;
+            _isGameLoaded = false;
+            _isFadedIn = false;
+            UpdateOptionsAvailability();
+            OnPropertyChanged(nameof(AreFpsOptionsEnabled));
+            if (IsDrawLowHitEnabled)
+                _utilityService.ToggleDrawLowHit(false);
+            if (IsDrawHighHitEnabled)
+                _utilityService.ToggleDrawHighHit(false);
+            if (IsDrawLowHitEnabled || IsDrawHighHitEnabled)
+            {
+                _utilityService.SetColDrawMode(0);
+                _utilityService.SetMapGeometryVisible(true);
+            }
+        }
+
+        private void RefreshHitDrawState()
+        {
+            bool isAnyHitDrawn = IsDrawLowHitEnabled || IsDrawHighHitEnabled;
+            _utilityService.SetColDrawMode(isAnyHitDrawn ? ColDrawMode : 0);
+            _utilityService.SetMapGeometryVisible(!isAnyHitDrawn && !IsHideMapEnabled);
+        }
+
+
+        private void OnGameFirstLoaded()
+        {
+            if (IsDrawPlayerSoundEnabled)
+            {
+                _utilityService.PatchDebugFont();
+                _utilityService.TogglePlayerSound(true);
+            }
+
+            IsDlcAvailable = _dlcService.IsDlcAvailable;
+        }
+
+        private void OnFadedIn()
+        {
+            _isFadedIn = true;
+            SwitchOffWhatIsOwed();
+            _multiplayerGuardService.RefreshSession();
+            UpdateOptionsAvailability();
+            if (!_multiplayerGuardService.CanEnableCheats)
+            {
+                OnCheatsBlocked();
+                return;
+            }
+
+            ApplyEnabledOptions();
+        }
+
+        private void RegisterHotkeys()
+        {
+            _hotkeyManager.RegisterAction(HotkeyActions.DisableKbForNoClip,
+                () => SafeExecute(() => IsNoClipKeyboardDisableEnabled = !IsNoClipKeyboardDisableEnabled));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleRain,
+                () => SafeExecute(() => IsRainToggleEnabled = !IsRainToggleEnabled));
+            _hotkeyManager.RegisterAction(HotkeyActions.OpenCommenceExpeditionMenu,
+                () => SafeExecute(OpenCommenceExpeditionMenu));
+            _hotkeyManager.RegisterAction(HotkeyActions.OpenCatalogShop, () => SafeExecute(OpenCatalogShop));
+            _hotkeyManager.RegisterAction(HotkeyActions.OpenJarShop, () => SafeExecute(OpenJarShop));
+            _hotkeyManager.RegisterAction(HotkeyActions.OpenRelicMenu, () => SafeExecute(OpenRelicMenu));
+            _hotkeyManager.RegisterAction(HotkeyActions.PassTime, () => SafeExecute(PassTime));
+            _hotkeyManager.RegisterAction(HotkeyActions.OpenLegendaryEnhanceShop,
+                () => SafeExecute(OpenLegendaryEnhanceShop));
+            _hotkeyManager.RegisterAction(HotkeyActions.OpenReplicateArmamentMenu,
+                () => SafeExecute(OpenReplicateArmamentMenu));
+            _hotkeyManager.RegisterAction(HotkeyActions.Noclip, () => { IsNoClipEnabled = !IsNoClipEnabled; });
+            _hotkeyManager.RegisterAction(HotkeyActions.IncreaseNoClipSpeed, () => SafeExecute(() =>
+            {
+                if (IsNoClipEnabled)
+                    NoClipSpeed = Math.Min(5, NoClipSpeed + 0.50f);
+            }));
+            _hotkeyManager.RegisterAction(HotkeyActions.DecreaseNoClipSpeed, () => SafeExecute(() =>
+            {
+                if (IsNoClipEnabled)
+                    NoClipSpeed = Math.Max(0.5f, NoClipSpeed - 0.50f);
+            }));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleGameSpeed, () => SafeExecute(ToggleSpeed));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleSevenSpeed, () => SafeExecute(Toggle7xSpeed));
+            _hotkeyManager.RegisterAction(HotkeyActions.IncreaseGameSpeed,
+                () => SafeExecute(() => GameSpeed = Math.Min(10, GameSpeed + 0.50f)));
+            _hotkeyManager.RegisterAction(HotkeyActions.DecreaseGameSpeed,
+                () => SafeExecute(() => GameSpeed = Math.Max(0.5f, GameSpeed - 0.50f)));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleFreeCam, () => IsFreeCamEnabled = !IsFreeCamEnabled);
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleFreezeWorld,
+                () => IsFreezeWorldEnabled = !IsFreezeWorldEnabled);
+            _hotkeyManager.RegisterAction(HotkeyActions.MoveCamToPlayer, () => SafeExecute(() =>
+            {
+                if (IsFreeCamEnabled) _utilityService.MoveCamToPlayer();
+            }));
+            _hotkeyManager.RegisterAction(HotkeyActions.MovePlayerToCam, () => SafeExecute(() =>
+            {
+                if (IsFreeCamEnabled) _utilityService.MovePlayerToCam();
+            }));
+            _hotkeyManager.RegisterAction(HotkeyActions.DrawHitbox, () => IsDrawHitboxEnabled = !IsDrawHitboxEnabled);
+            _hotkeyManager.RegisterAction(HotkeyActions.DrawPlayerSound,
+                () => IsDrawPlayerSoundEnabled = !IsDrawPlayerSoundEnabled);
+            _hotkeyManager.RegisterAction(HotkeyActions.DrawRagdolls,
+                () => IsDrawRagdollsEnabled = !IsDrawRagdollsEnabled);
+            _hotkeyManager.RegisterAction(HotkeyActions.DrawLowHit, () => IsDrawLowHitEnabled = !IsDrawLowHitEnabled);
+            _hotkeyManager.RegisterAction(HotkeyActions.DrawHighHit,
+                () => IsDrawHighHitEnabled = !IsDrawHighHitEnabled);
+            _hotkeyManager.RegisterAction(HotkeyActions.Upgrade, () => SafeExecute(OpenUpgrade));
+            _hotkeyManager.RegisterAction(HotkeyActions.ToggleFreeCamPlayerMovement, () => SafeExecute(() =>
+            {
+                if (!IsFreeCamEnabled)
+                    return;
+                IsPlayerMovementEnabled = !IsPlayerMovementEnabled;
+            }));
+            _hotkeyManager.RegisterAction(HotkeyActions.DrawPoiseBars,
+                () => IsDrawPoiseBarsEnabled = !IsDrawPoiseBarsEnabled);
+            _hotkeyManager.RegisterAction(HotkeyActions.Set20Fps, () => SafeExecuteFps(() => Fps = 20));
+            _hotkeyManager.RegisterAction(HotkeyActions.Set30Fps, () => SafeExecuteFps(() => Fps = 30));
+            _hotkeyManager.RegisterAction(HotkeyActions.Set60Fps, () => SafeExecuteFps(() => Fps = 60));
+            _hotkeyManager.RegisterAction(HotkeyActions.Set90Fps, () => SafeExecuteFps(() => Fps = 90));
+            _hotkeyManager.RegisterAction(HotkeyActions.Set120Fps, () => SafeExecuteFps(() => Fps = 120));
+            _hotkeyManager.RegisterAction(HotkeyActions.Set180Fps, () => SafeExecuteFps(() => Fps = 180));
+            _hotkeyManager.RegisterAction(HotkeyActions.Set240Fps, () => SafeExecuteFps(() => Fps = 240));
+            _hotkeyManager.RegisterAction(HotkeyActions.HideMap, () => IsHideMapEnabled = !IsHideMapEnabled);
+            _hotkeyManager.RegisterAction(HotkeyActions.HideCharacters,
+                () => IsHideCharactersEnabled = !IsHideCharactersEnabled);
+            _hotkeyManager.RegisterAction(HotkeyActions.OpenGarbShop, () => SafeExecute(OpenGarbShop));
+            _hotkeyManager.RegisterAction(HotkeyActions.OpenSparringEquipmentMenu,
+                () => SafeExecute(OpenSparringEquipmentMenu));
+            _hotkeyManager.RegisterAction(HotkeyActions.OpenSparringSettingsMenu,
+                () => SafeExecute(OpenSparringSettingsMenu));
+            _hotkeyManager.RegisterAction(HotkeyActions.Quitout, () => SafeExecute(_utilityService.Quitout));
+            _hotkeyManager.RegisterAction(HotkeyActions.EndExpedition,
+                () => SafeExecute(EndExpedition));
+            _hotkeyManager.RegisterAction(HotkeyActions.Crater, () => SafeExecute(() => ConjureShiftingEarth("0")));
+            _hotkeyManager.RegisterAction(HotkeyActions.Mountaintop,
+                () => SafeExecute(() => ConjureShiftingEarth("1")));
+            _hotkeyManager.RegisterAction(HotkeyActions.RottedWoods,
+                () => SafeExecute(() => ConjureShiftingEarth("2")));
+            _hotkeyManager.RegisterAction(HotkeyActions.Noklateo, () => SafeExecute(() => ConjureShiftingEarth("3")));
+            _hotkeyManager.RegisterAction(HotkeyActions.GreatHollow,
+                () => SafeExecute(() => ConjureShiftingEarth("4")));
+        }
+
+        private void SafeExecute(Action action)
+        {
+            if (!AreToggleWritesReady)
+                return;
+            if (!_multiplayerGuardService.TryToEnableCheats())
+                return;
+            action();
+        }
+
+
+        private void ApplyPrefs()
+        {
+            _isRememberSpeedEnabled = SettingsManager.Default.RememberGameSpeed;
+            OnPropertyChanged(nameof(IsRememberSpeedEnabled));
+            if (_isRememberSpeedEnabled && SettingsManager.Default.GameSpeed > 0) _desiredGameSpeed = SettingsManager.Default.GameSpeed; // 0: never set
+        }
+
+
+        private void ToggleSpeed()
+        {
+            if (!IsApproximately(GameSpeed, DefaultGameSpeed))
+            {
+                _desiredGameSpeed = GameSpeed;
+                GameSpeed = DefaultGameSpeed;
+            }
+            else if (_desiredGameSpeed >= 0)
+            {
+                GameSpeed = _desiredGameSpeed;
+            }
+        }
+
+        private bool IsApproximately(float a, float b) => Math.Abs(a - b) < Epsilon;
+
+        private void OpenGarbShop()
+        {
+            bool additionalGarbs = _eventService.GetEvent(6060);
+
+            var additionalStart = additionalGarbs ? 14000 : -1;
+            var additionalEnd = additionalGarbs ? 14999 : -1;
+
+            _ezStateService.ExecuteTalkCommand(
+                EzState.TalkCommands.OpenGarbShop(additionalStart, additionalEnd));
+        }
+
+        private void OpenSparringEquipmentMenu() =>
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.OpenSparringEquipmentMenu);
+
+        private void OpenSparringSettingsMenu() =>
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.OpenSparringSettingsMenu);
+
+        private void OpenCommenceExpeditionMenu() =>
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.OpenCommenceExpeditionMenu);
+
+        private const int MaxFlaskCharges = 14;
+
+        private void IncreaseFlasks()
+        {
+            var now = _ezStateService.EnvQuery(EzState.EnvQueries.GetEstusAllocation, 0);
+            if (!now.IsInt || now.IntValue >= MaxFlaskCharges) return;
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.EstusAllocationUpdate(now.IntValue + 1));
+        }
+
+
+        private void OpenUpgrade()
+        {
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.ClearTalkActionState);
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.OpenUpgrade);
+        }
+
+        private static readonly long[] ShiftingEarthFlags =
+            [6070, 6071, 6072, 6073, 6074];
+
+        private void OpenCatalogShop() =>
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.OpenCatalogShop, _playerService.GetHandle());
+
+        private void OpenJarShop() =>
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.OpenJarShop, _playerService.GetHandle());
+
+        private void OpenRelicMenu() => _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.OpenRelicMenu);
+
+        private bool IsAtRoundtable() =>
+            AreOptionsEnabled && (_playerService.GetBlockId() >> 24) == 10;
+
+        private void ConjureShiftingEarth(string? selection)
+        {
+            if (!IsAtRoundtable() ||
+                !int.TryParse(selection, out int index) ||
+                (uint)index >= (uint)ShiftingEarthFlags.Length)
+                return;
+
+            if (index == 4 && !IsDlcAvailable)
+                return;
+
+            _eventService.SetEvents(ShiftingEarthFlags, false);
+            _eventService.SetEvents([6080, 6081, 6082, 6083], false);
+            _eventService.SetEvents([6085, 6086, 6087, 6088], false);
+
+            _eventService.SetEvent(ShiftingEarthFlags[index], true);
+            _eventService.SetEvent(10002170, true);
+            _eventService.SetEvent(10002171, true);
+            _eventService.SetEvent(10001900 + index, true);
+        }
+
+        private void EndExpedition()
+        {
+            if (_runGuard.TryToEnableCheats()) _utilityService.EndExpedition();
+        }
+
+        private void PassTime()
+        {
+            if (!IsAtRoundtable() ||
+                !ShiftingEarthFlags.Any(flag => _eventService.GetEvent(flag)))
+                return;
+
+            long requestFlag = _eventService.GetEvent(10002171)
+                ? 10002172
+                : 10002160;
+
+            _eventService.SetEvent(requestFlag, true);
+        }
+
+        private void OpenLegendaryEnhanceShop()
+        {
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.ClearTalkActionState);
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.OpenLegendaryEnhanceShop);
+        }
+
+        private void OpenReplicateArmamentMenu()
+        {
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.ClearTalkActionState);
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.OpenReplicateArmamentMenu);
+        }
+
+        private void OpenSell() =>
+            _ezStateService.ExecuteTalkCommand(EzState.TalkCommands.OpenSell, _playerService.GetHandle());
+
+        #endregion
+    }
+}

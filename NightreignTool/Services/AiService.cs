@@ -1,0 +1,243 @@
+// 
+
+using System;
+using System.Collections.Generic;
+using System.Windows.Threading;
+using NightreignTool.Enums;
+using NightreignTool.Interfaces;
+using NightreignTool.Memory;
+using NightreignTool.Models;
+using NightreignTool.Utilities;
+using static NightreignTool.Memory.Offsets;
+
+namespace NightreignTool.Services;
+
+public class AiService : IAiService
+{
+    public const int NumOfLuaTimers = 16;
+    public const int NumOfLuaNumbers = 64;
+    public const int MaxStringIndexedNumbers = 256;
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(8) };
+    private readonly IMemoryService _memoryService;
+    private readonly List<Action> _subscribers = new();
+
+    public const int CoolTimeListStride = 0x14;
+
+    // An enemy can go while its window reads: from then on its lists have any length and any end. No real one comes near these.
+    private const int MostSubGoals = 256, MostObserves = 512, MostCoolTimes = 512, MostExtraParams = 256;
+
+    public AiService(IMemoryService memoryService)
+    {
+        _memoryService = memoryService;
+        _timer.Tick += InterruptTick;
+    }
+
+    #region Public Methods
+
+    public nint GetTopGoal(nint aiThink) =>
+        _memoryService.Read<nint>(aiThink + ChrIns.AiThinkOffsets.TopGoal);
+
+    public GoalIns GetGoalInfo(nint goalPtr)
+    {
+        return new GoalIns
+        {
+            GoalId = _memoryService.Read<int>(goalPtr + ChrIns.AiThinkOffsets.Goal.GoalId),
+            Life = _memoryService.Read<float>(goalPtr + ChrIns.AiThinkOffsets.Goal.GoalLife),
+            TurnTime = _memoryService.Read<float>(goalPtr + ChrIns.AiThinkOffsets.Goal.TurnTime),
+            Params = ReadGoalParams(goalPtr)
+        };
+    }
+
+    public bool HasSubGoals(nint topGoal) =>
+        _memoryService.Read<int>(topGoal + ChrIns.AiThinkOffsets.Goal.SubGoalCount) > 0;
+
+    public List<nint> GetSubGoals(nint goalPtr)
+    {
+        List<nint> childGoals = new List<nint>();
+
+        var subGoalContainer = goalPtr + ChrIns.AiThinkOffsets.Goal.SubGoalContainer;
+        var startIdx =
+            _memoryService.Read<ulong>(
+                subGoalContainer + ChrIns.AiThinkOffsets.SubGoalContainerOffsets.StartIdx);
+        var count =
+            _memoryService.Read<ulong>(subGoalContainer + ChrIns.AiThinkOffsets.SubGoalContainerOffsets.Count);
+
+        var dequeHandle = _memoryService.FollowPointers(
+            subGoalContainer + ChrIns.AiThinkOffsets.SubGoalContainerOffsets.DequeHandle,
+            [0, 0, 0], true);
+        var blockMap =
+            _memoryService.Read<nint>(dequeHandle + ChrIns.AiThinkOffsets.DequeInternalOffsets.BlockMap);
+        var mapCapacity =
+            _memoryService.Read<ulong>(dequeHandle + ChrIns.AiThinkOffsets.DequeInternalOffsets.MapCapacity);
+
+        if (blockMap == 0 || mapCapacity == 0 || count > MostSubGoals) return childGoals;
+
+        var endIdx = startIdx + count;
+
+        for (ulong i = startIdx; i < endIdx; i++)
+        {
+            var blockIdx = (i >> 1) & (mapCapacity - 1);
+            var slotIndex = (int)(i & 1);
+
+            var block = _memoryService.Read<nint>(blockMap + (nint)(blockIdx * 8));
+            if (block == 0) continue;
+
+            var childGoal = _memoryService.Read<nint>(block + slotIndex * 8);
+            if (childGoal == 0) continue;
+            childGoals.Add(childGoal);
+        }
+
+        return childGoals;
+    }
+
+    public List<StringIndexedNumberPair> GetStringIndexedNumberPairs(nint aiThink)
+    {
+        var result = new List<StringIndexedNumberPair>();
+        var baseAddr = aiThink + ChrIns.AiThinkOffsets.StringIndexedNumbersArray;
+        const int stride = ChrIns.AiThinkOffsets.StringIndexedNumberEntry.Stride;
+
+        var block = new MemoryBlock(_memoryService.ReadBytes(baseAddr, MaxStringIndexedNumbers * stride));
+
+        for (var i = 0; i < MaxStringIndexedNumbers; i++)
+        {
+            var offset = i * stride;
+            var stringIndex = block.GetString(
+                offset + ChrIns.AiThinkOffsets.StringIndexedNumberEntry.StringIndex, 128);
+
+            if (string.IsNullOrEmpty(stringIndex))
+                break;
+
+            var value = block.Get<float>(offset + ChrIns.AiThinkOffsets.StringIndexedNumberEntry.Value);
+            result.Add(new StringIndexedNumberPair(stringIndex, value));
+        }
+
+        return result;
+    }
+
+    public float[] GetLuaTimers(nint aiThink) =>
+        _memoryService.ReadArray<float>(aiThink + ChrIns.AiThinkOffsets.LuaTimersArray, NumOfLuaTimers);
+
+    public float[] GetLuaNumbers(nint aiThink) =>
+        _memoryService.ReadArray<float>(aiThink + ChrIns.AiThinkOffsets.LuaNumbersArray, NumOfLuaNumbers);
+
+    public List<SpEffectObserve> GetSpEffectObserveList(nint aiThink)
+    {
+        List<SpEffectObserve> spEffectObserveList = [];
+        var spEffectObserveComponent = aiThink + ChrIns.AiThinkOffsets.SpEffectObserveComp;
+        var head = _memoryService.Read<nint>(spEffectObserveComponent +
+                                             ChrIns.AiThinkOffsets.SpEffectObserve.Head);
+        var next = _memoryService.Read<nint>(head + ChrIns.AiThinkOffsets.SpEffectObserveEntry.Next);
+
+        while (next != head && next != 0 && spEffectObserveList.Count < MostObserves)
+        {
+            var target = _memoryService.Read<int>(next + ChrIns.AiThinkOffsets.SpEffectObserveEntry.Target);
+            var spEffectId =
+                _memoryService.Read<int>(next + ChrIns.AiThinkOffsets.SpEffectObserveEntry.SpEffectId);
+
+            spEffectObserveList.Add(new SpEffectObserve(target, spEffectId));
+
+            next = _memoryService.Read<nint>(next);
+        }
+
+        return spEffectObserveList;
+    }
+
+    public nint GetAiThinkPtr(nint chrIns) =>
+        _memoryService.FollowPointers(chrIns, [..ChrIns.AiThink], true, false);
+
+    public void RegisterInterruptListener(Action callBack)
+    {
+        if (_subscribers.Contains(callBack)) return;
+        _subscribers.Add(callBack);
+        if (_subscribers.Count == 1) _timer.Start();
+    }
+
+    public void UnregisterInterruptListener(Action callBack)
+    {
+        _subscribers.Remove(callBack);
+        if (_subscribers.Count == 0) _timer.Stop();
+    }
+
+    public ulong GetInterrupts(nint aiThink) =>
+        _memoryService.Read<ulong>(aiThink + ChrIns.AiThinkOffsets.Interrupts);
+
+    public List<CoolTimeEntry> GetCoolTimeItemList(nint aiThink)
+    {
+        var attackComp = aiThink + ChrIns.AiThinkOffsets.AiAttackComp;
+
+        var coolTimeCount =
+            _memoryService.Read<int>(attackComp + ChrIns.AiThinkOffsets.AttackComp.CoolTimeCount);
+        if (coolTimeCount is <= 0 or > MostCoolTimes) return new List<CoolTimeEntry>();
+
+        var listStart = attackComp + ChrIns.AiThinkOffsets.AttackComp.CoolTimeList;
+        var block = new MemoryBlock(_memoryService.ReadBytes(listStart, coolTimeCount * CoolTimeListStride));
+
+        var coolTimeList = new List<CoolTimeEntry>(coolTimeCount);
+        for (var i = 0; i < coolTimeCount; i++)
+        {
+            var offset = i * CoolTimeListStride;
+            coolTimeList.Add(new CoolTimeEntry(
+                block.Get<int>(offset),
+                block.Get<float>(offset + ChrIns.AiThinkOffsets.CoolTimeItem.TimeSinceLastAttack),
+                block.Get<float>(offset + ChrIns.AiThinkOffsets.CoolTimeItem.Cooldown)
+            ));
+        }
+
+        return coolTimeList;
+    }
+
+    public int GetMainScriptGoalId(nint aiThink)
+    {
+        var topGoalChildGoalIdPtr = _memoryService.FollowPointers(
+            aiThink + ChrIns.AiThinkOffsets.TopGoal,
+            [ChrIns.AiThinkOffsets.Goal.ChildGoal, ChrIns.AiThinkOffsets.Goal.GoalId], false);
+        return _memoryService.Read<int>(topGoalChildGoalIdPtr);
+    }
+
+    // 0x27A0 | 0x27A8 | 0x27B0 | 0x27B8
+    public void InjectAiScript(byte[] script)
+    {
+        var luaState = _memoryService.FollowPointers(WorldAiManagerImp.Base, WorldAiManagerImp.LuaState, true);
+        var scriptPtr = _memoryService.AllocateMem((uint)script.Length);
+        _memoryService.WriteBytes(scriptPtr, script);
+        _memoryService.Game.Call(Functions.LuaDoString, luaState, scriptPtr);
+        _memoryService.FreeMem(scriptPtr);
+    }
+
+    public void RequestAttackCooldown(nint aiThink, uint attackId)
+    {
+        _memoryService.Game.Call(Functions.AiRequestAttackCooldown, aiThink, attackId);
+    }
+
+    #endregion
+
+    #region Private Methods
+
+    private float[] ReadGoalParams(nint goalPtr)
+    {
+        var baseParams = _memoryService.ReadArray<float>(goalPtr + ChrIns.AiThinkOffsets.Goal.InlineParams, 8);
+        var extraBegin = _memoryService.Read<nint>(goalPtr + ChrIns.AiThinkOffsets.Goal.ExtraParamsBegin);
+        var extraEnd = _memoryService.Read<nint>(goalPtr + ChrIns.AiThinkOffsets.Goal.ExtraParamsEnd);
+
+        if (extraBegin == 0) return baseParams;
+
+        var extraCount = (extraEnd - extraBegin) / 4;
+        if (extraCount is <= 0 or > MostExtraParams) return baseParams;
+
+        var extraParams = _memoryService.ReadArray<float>(extraBegin, (int)extraCount);
+
+        var result = new float[8 + extraCount];
+        baseParams.CopyTo(result, 0);
+        extraParams.CopyTo(result, 8);
+
+        return result;
+    }
+
+    private void InterruptTick(object sender, EventArgs e)
+    {
+        foreach (var subscriber in _subscribers)
+            subscriber();
+    }
+
+    #endregion
+}

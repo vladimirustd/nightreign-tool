@@ -1,0 +1,51 @@
+<UserControl x:Class="NightreignTool.Controls.Picker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Me" Background="Transparent">
+    <Grid>
+        <Button x:Name="Open" Height="32" HorizontalContentAlignment="Stretch" Click="OnOpen" AutomationProperties.Name="{Binding Title, ElementName=Me}">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Edge" Background="{StaticResource ControlBackgroundBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="3" Padding="4,1">
+                        <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Edge" Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" /></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+            <DockPanel>
+                <Path DockPanel.Dock="Right" Data="M0,0 L4,4 L8,0" Stroke="{StaticResource DimBrush}" StrokeThickness="1.3" VerticalAlignment="Center" Margin="6,2,4,0" />
+                <Image x:Name="ChosenIcon" Width="26" Height="26" Margin="0,0,7,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock x:Name="ChosenName" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Button>
+        <Popup x:Name="Panel" PlacementTarget="{Binding ElementName=Open}" StaysOpen="False" AllowsTransparency="True" Opened="OnOpened">
+            <Border Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="5" Width="400">
+                <DockPanel>
+                    <TextBox x:Name="Find" DockPanel.Dock="Top" Style="{StaticResource SearchBox}" Tag="Search" TextChanged="OnFind" PreviewKeyDown="OnKey" />
+                    <TextBlock x:Name="Count" DockPanel.Dock="Bottom" Foreground="{StaticResource DimBrush}" FontSize="11" Margin="4,4,0,0" />
+                    <ListBox x:Name="List" Height="360" Margin="0,5,0,0" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" PreviewMouseLeftButtonUp="OnClick">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel MinHeight="34">
+                                    <Image Source="{Binding Icon, Mode=OneTime}" Width="30" Height="30" Margin="0,1,8,1" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Sub}" FontSize="10.5" Foreground="{StaticResource DimBrush}" TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </Popup>
+    </Grid>
+</UserControl>
